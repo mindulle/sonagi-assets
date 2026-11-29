@@ -91,5 +91,13 @@ def resolve(spec: dict, axes: dict | None = None) -> dict:
     return out
 
 
-def load_style(path: str | Path, axes: dict | None = None) -> dict:
-    return resolve(json.loads(Path(path).read_text()), axes)
+def load_style(
+    path: str | Path, axes: dict | None = None, *, layout: str | None = None
+) -> dict:
+    spec = json.loads(Path(path).read_text())
+    if layout:
+        spec = dict(spec)
+        spec["layout"] = layout
+        for key in ("hero", "features_layout", "header"):
+            spec.pop(key, None)
+    return resolve(spec, axes)
