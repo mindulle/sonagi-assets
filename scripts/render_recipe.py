@@ -1364,6 +1364,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--style", default=None, help="styles/*.json")
     ap.add_argument("--layout", default=None, help="styles/axes.json의 layout 축 이름 (스타일 덮어쓰기)")
+    ap.add_argument(
+        "--palette-override",
+        default=None,
+        help="색상 오버라이드 JSON (다크 변환 뒤 적용, 예: {\"accent\": \"#b86a04\"})",
+    )
     ap.add_argument("--allow-blocked", action="store_true")
     ap.add_argument("--force-height", type=int, default=0, help="프레임 고정 높이(0이면 무시)")
     ap.add_argument("--embed-max-width", type=int, default=1200, help="래스터 임베드 최대 폭(0=원본)")
@@ -1427,6 +1432,16 @@ def main():
     dark = args.dark or bool(recipe.get("dark"))
     if dark:
         r.colors = to_dark(r.colors)
+    if args.palette_override:
+        try:
+            override = json.loads(args.palette_override)
+        except ValueError as exc:
+            raise SystemExit(f"--palette-override JSON 파싱 실패: {exc}") from exc
+        if not isinstance(override, dict):
+            raise SystemExit("--palette-override는 JSON 객체여야 합니다")
+        r.colors.update(
+            {str(key): str(value) for key, value in override.items() if isinstance(value, str)}
+        )
     r.dark = dark
     r.embed_max_width = args.embed_max_width
     r.raster_mode = args.raster_mode
