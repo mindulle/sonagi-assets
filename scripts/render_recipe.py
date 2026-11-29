@@ -1363,6 +1363,7 @@ def main():
     ap.add_argument("--tokens", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--style", default=None, help="styles/*.json")
+    ap.add_argument("--layout", default=None, help="styles/axes.json의 layout 축 이름 (스타일 덮어쓰기)")
     ap.add_argument("--allow-blocked", action="store_true")
     ap.add_argument("--force-height", type=int, default=0, help="프레임 고정 높이(0이면 무시)")
     ap.add_argument("--embed-max-width", type=int, default=1200, help="래스터 임베드 최대 폭(0=원본)")
@@ -1394,7 +1395,11 @@ def main():
     style_path = args.style or recipe.get("style")
     style = DEFAULT_STYLE
     if style_path:
-        style = deep_merge(DEFAULT_STYLE, load_style(style_path))
+        style = deep_merge(DEFAULT_STYLE, load_style(style_path, layout=args.layout))
+    elif args.layout:
+        from style_axes import resolve as resolve_style_axes
+
+        style = deep_merge(DEFAULT_STYLE, resolve_style_axes({"layout": args.layout}))
 
     W = recipe["canvas"]["width"]
     if args.breakpoint == "tablet":

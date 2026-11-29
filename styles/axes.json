@@ -506,6 +506,31 @@
             "hero": "split",
             "features_layout": "magazine",
             "header": "rule"
+        },
+        "editorial-3col": {
+            "hero": "split",
+            "features_layout": "columns",
+            "header": "rule"
+        },
+        "asymmetric-2col": {
+            "hero": "asymmetric",
+            "features_layout": "list",
+            "header": "rule"
+        },
+        "bento-index": {
+            "hero": "split",
+            "features_layout": "magazine",
+            "header": "rule"
+        },
+        "sidebar-rail": {
+            "hero": "split-reverse",
+            "features_layout": "list",
+            "header": "rule"
+        },
+        "single-column-focus": {
+            "hero": "center",
+            "features_layout": "list",
+            "header": "rule"
         }
     },
     "ornament": {
