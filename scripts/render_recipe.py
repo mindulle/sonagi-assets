@@ -1398,6 +1398,7 @@ def main():
         style = deep_merge(DEFAULT_STYLE, load_style(style_path, layout=args.layout))
     elif args.layout:
         from style_axes import resolve as resolve_style_axes
+
         style = deep_merge(DEFAULT_STYLE, resolve_style_axes({"layout": args.layout}))
 
     W = recipe["canvas"]["width"]

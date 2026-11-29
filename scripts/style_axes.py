@@ -91,9 +91,7 @@ def resolve(spec: dict, axes: dict | None = None) -> dict:
     return out
 
 
-def load_style(
-    path: str | Path, axes: dict | None = None, *, layout: str | None = None
-) -> dict:
+def load_style(path: str | Path, axes: dict | None = None, *, layout: str | None = None) -> dict:
     spec = json.loads(Path(path).read_text())
     if layout:
         spec = dict(spec)
