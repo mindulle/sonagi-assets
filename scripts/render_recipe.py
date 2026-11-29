@@ -1367,7 +1367,7 @@ def main():
     ap.add_argument(
         "--palette-override",
         default=None,
-        help="색상 오버라이드 JSON (다크 변환 뒤 적용, 예: {\"accent\": \"#b86a04\"})",
+        help='색상 오버라이드 JSON (다크 변환 뒤 적용, 예: {"accent": "#b86a04"})',
     )
     ap.add_argument("--allow-blocked", action="store_true")
     ap.add_argument("--force-height", type=int, default=0, help="프레임 고정 높이(0이면 무시)")
@@ -1439,9 +1439,7 @@ def main():
             raise SystemExit(f"--palette-override JSON 파싱 실패: {exc}") from exc
         if not isinstance(override, dict):
             raise SystemExit("--palette-override는 JSON 객체여야 합니다")
-        r.colors.update(
-            {str(key): str(value) for key, value in override.items() if isinstance(value, str)}
-        )
+        r.colors.update({str(key): str(value) for key, value in override.items() if isinstance(value, str)})
     r.dark = dark
     r.embed_max_width = args.embed_max_width
     r.raster_mode = args.raster_mode
