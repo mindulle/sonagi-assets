@@ -4,4 +4,4 @@ tqdm
 sentry-sdk[fastapi]
 prometheus-fastapi-instrumentator
 mcp==1.27.1
-pillow==12.2.0  # 다크 래스터 반전의 인코딩 바이트를 고정한다
+pillow==13.0.0  # 다크 래스터 반전 인코딩 바이트 고정 (CVE-2026-112393 외 4건)
