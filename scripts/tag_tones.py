@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """비아이콘 자산 톤 태깅 · 스파이크 검수 · 카탈로그 병합 (ASSET-14).
 
-상세 규격: docs/TONE_TAGGING.md (§2 택소노미 v0.1, §3 스키마, §5 스파이크, §6 런북).
+규격: docs/TONE_TAXONOMY_V02.md (§3 스키마, §4 규칙, §5 스파이크) —
+4차원 8태그, 같은 차원의 두 값은 동시에 쓰지 않는다.
 """
 
 from __future__ import annotations
@@ -18,20 +19,33 @@ import sys
 import urllib.error
 import urllib.request
 
-TAXONOMY_VERSION = "0.1"
-PROMPT_VERSION = "tone-1"
+TAXONOMY_VERSION = "0.2"
+PROMPT_VERSION = "tone-2"
 MAX_TONES = 2
 PASS_THRESHOLD = 0.80
 
+# v0.2: 서로 다른 측정 차원을 분리한다. 같은 차원의 두 값은 동시에 쓸 수 없다.
+# 근거: docs/TONE_TAXONOMY_V02.md
+TONE_AXES = {
+    "density": ("minimal", "ornate"),
+    "temperature": ("warm", "cool"),
+    "energy": ("vivid", "muted"),
+    "typography": ("bold", "editorial"),
+}
+
 TONE_TAXONOMY = {
-    "minimal": "장식 최소, 여백 큼, 단색 위주 (예: 스위스 포스터, 선 아이콘 / 반례: 장식 테두리, 다색 일러스트)",
-    "warm": "따뜻한 색온도(황토·크림·테라코타) (예: 빈티지 도판, 크림 배경 / 반례: 순백·순흑, 차가운 블루)",
-    "bold": "큰 활자, 강한 대비, 굵은 선 (예: 브루탈리스트, 캡션 대문자 / 반례: 얇은 세리프, 파스텔)",
-    "editorial": "신문·잡지 조판, 세리프, 컬럼 (예: 에디토리얼 랜딩 / 반례: 앱 UI, 카드 그리드)",
-    "ornate": "장식 모티프, 곡선, 프레임 (예: 아르누보, 빅토리안 / 반례: 미니멀, 스위스)",
-    "calm": "낮은 채도, 넓은 여백, 느린 리듬 (예: 오션·포레스트 팔레트 / 반례: 네온, 고채도)",
+    "minimal": "여백이 넓고 요소가 적다. 장식 없음 (예: 단일 오브젝트, 스위스 포스터 / 반례: 프레임·다중 요소)",
+    "ornate": "장식 모티프·곡선·프레임이 밀도 높게 깔린다 (예: 아르누보, 동판화 / 반례: 선 아이콘)",
+    "warm": "팔레트가 황토·크림·테라코타 쪽 (예: 빈티지 도판, 크림 배경 / 반례: 순백·청록)",
+    "cool": "팔레트가 청록·남색·회색 쪽 (예: 민트 배경, 블루 모노톤 / 반례: 황토·주황 중심)",
+    "vivid": "채도·대비가 높고 색이 많다 (예: 다색 플랫 일러스트, 네온 / 반례: 파스텔, 저채도 사진)",
+    "muted": "채도가 낮고 대비가 완만하다 (예: 흑백 사진, 파스텔 / 반례: 고채도, 강한 명암)",
+    "bold": "글자가 주인공이고 굵기·대비가 세다 (예: 브루탈리스트 타이포 / 반례: 얇은 세리프, 본문 위주)",
+    "editorial": "조판 구조가 보인다(컬럼, 세리프 본문, 캡션) (예: 매거진 레이아웃 / 반례: 단일 로고)",
 }
 VALID_TONES = tuple(TONE_TAXONOMY.keys())
+
+AXIS_OF = {tone: axis for axis, pair in TONE_AXES.items() for tone in pair}
 
 REQUIRED_BASIS_FIELDS = (
     "taxonomy_version",
@@ -83,17 +97,37 @@ def select_spike_sample(items: list[dict], limit: int = 50) -> list[dict]:
     return targets[:limit]
 
 
+def normalize_tones(raw_tones) -> list[str]:
+    """유효한 태그만 남기고, 같은 차원의 중복 선택과 2개 초과를 잘라낸다."""
+    cleaned: list[str] = []
+    used_axes: set[str] = set()
+    for tone in raw_tones or []:
+        key = str(tone).strip().lower()
+        axis = AXIS_OF.get(key)
+        if axis is None or key in cleaned or axis in used_axes:
+            continue
+        cleaned.append(key)
+        used_axes.add(axis)
+        if len(cleaned) >= MAX_TONES:
+            break
+    return cleaned
+
+
 def build_prompt(item_name: str = "") -> str:
     """vision 모델에 전달할 톤 태깅 프롬프트를 생성한다."""
     lines = [
-        "다음 이미지를 보고 아래 6개 톤 축 중 가장 잘 맞는 톤을 최대 2개(1개 권장) 고르고, 근거를 1줄로 적으세요.",
-        "반드시 JSON 객체만 출력하세요: {\"tones\": [\"...\"], \"rationale\": \"...\"}",
-        "해당하는 톤이 전혀 없으면 {\"tones\": [], \"rationale\": \"...\"}로 답하세요.",
+        "다음 이미지를 보고 아래 4개 차원 중 최대 2개 차원에서 톤을 하나씩 고르세요(1개 권장).",
+        "같은 차원의 두 값은 동시에 고를 수 없습니다(예: minimal과 ornate 불가).",
+        '반드시 JSON 객체만 출력하세요: {"tones": ["..."], "rationale": "..."}',
+        '어떤 차원도 해당하지 않으면 {"tones": [], "rationale": "..."}로 답하세요.',
         "",
         f"택소노미 (v{TAXONOMY_VERSION}):",
     ]
-    for key, desc in TONE_TAXONOMY.items():
-        lines.append(f"- {key}: {desc}")
+    for axis, pair in TONE_AXES.items():
+        lines.append(f"[{axis}]")
+        for key in pair:
+            lines.append(f"- {key}: {TONE_TAXONOMY[key]}")
+    lines.append("조판(typography) 차원은 글자가 주인공인 자산에만 적용합니다.")
     if item_name:
         lines.append(f"\n참고 제목(슬러그일 수 있음): {item_name}")
     return "\n".join(lines)
@@ -115,13 +149,7 @@ def parse_tone_response(raw_text: str) -> tuple[list[str], str]:
     if not isinstance(raw_tones, list):
         raise ValueError("tones 필드가 리스트가 아닙니다.")
 
-    cleaned: list[str] = []
-    for tone in raw_tones:
-        key = str(tone).strip().lower()
-        if key in TONE_TAXONOMY and key not in cleaned:
-            cleaned.append(key)
-        if len(cleaned) >= MAX_TONES:
-            break
+    cleaned = normalize_tones(raw_tones)
 
     rationale = str(data.get("rationale") or "").strip().splitlines()[0] if data.get("rationale") else ""
     return cleaned, rationale
@@ -231,9 +259,7 @@ def format_spike_report_md(eval_result: dict) -> str:
     if eval_result["mismatches"]:
         lines.extend(["", "## 불일치 상세", ""])
         for row in eval_result["mismatches"]:
-            lines.append(
-                f"- `{row['id']}` ({row['name']}): pred={row['predicted']} / human={row['human']} — {row['rationale']}"
-            )
+            lines.append(f"- `{row['id']}` ({row['name']}): pred={row['predicted']} / human={row['human']} — {row['rationale']}")
     return "\n".join(lines) + "\n"
 
 
@@ -255,14 +281,11 @@ def merge_tones_into_catalog(
         if not validate_tone_basis(basis, require_reviewed=require_reviewed):
             skipped_invalid += 1
             continue
-        valid_tones = []
-        for t in tones:
-            key = str(t).strip().lower()
-            if key in TONE_TAXONOMY and key not in valid_tones:
-                valid_tones.append(key)
-            if len(valid_tones) >= MAX_TONES:
-                break
-        by_id[item_id] = {"tones": valid_tones, "tone_basis": basis}
+        # 버전 가드: 다른 택소노미로 만든 태그는 카탈로그에 섞지 않는다.
+        if str(basis.get("taxonomy_version") or "").strip() != TAXONOMY_VERSION:
+            skipped_invalid += 1
+            continue
+        by_id[item_id] = {"tones": normalize_tones(tones), "tone_basis": basis}
 
     updated = 0
     new_items = []
@@ -437,9 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "merge":
         catalog = json.load(open(args.catalog, encoding="utf-8"))
         tones = json.load(open(args.tones, encoding="utf-8"))
-        merged, stats = merge_tones_into_catalog(
-            catalog, tones, require_reviewed=not args.allow_unreviewed
-        )
+        merged, stats = merge_tones_into_catalog(catalog, tones, require_reviewed=not args.allow_unreviewed)
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(merged, f, ensure_ascii=False, indent=1)
         print(json.dumps(stats, ensure_ascii=False))

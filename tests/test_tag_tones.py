@@ -33,19 +33,38 @@ class TagTonesTests(unittest.TestCase):
         self.assertEqual(tones, ["warm", "editorial"])
         self.assertEqual(rationale, "크림 배경과 세리프")
 
+    def test_parse_drops_second_tag_from_same_axis(self):
+        tones, _ = tag_tones.parse_tone_response('{"tones": ["minimal", "ornate", "warm"], "rationale": "x"}')
+        self.assertEqual(tones, ["minimal", "warm"])
+
+    def test_taxonomy_v02_has_four_axes_and_consistent_keys(self):
+        self.assertEqual(tag_tones.TAXONOMY_VERSION, "0.2")
+        self.assertEqual(len(tag_tones.TONE_AXES), 4)
+        for pair in tag_tones.TONE_AXES.values():
+            for key in pair:
+                self.assertIn(key, tag_tones.TONE_TAXONOMY)
+                self.assertNotEqual(tag_tones.AXIS_OF[key], None)
+        self.assertNotIn("calm", tag_tones.TONE_TAXONOMY)
+
+    def test_prompt_lists_axes(self):
+        prompt = tag_tones.build_prompt("sample")
+        for axis in tag_tones.TONE_AXES:
+            self.assertIn(f"[{axis}]", prompt)
+        self.assertIn("같은 차원의 두 값은 동시에 고를 수 없습니다", prompt)
+
     def test_evaluate_agreement_threshold_and_confusion(self):
         preds = [
             {"id": "1", "name": "a", "tones": ["warm", "editorial"]},
             {"id": "2", "name": "b", "tones": ["minimal"]},
             {"id": "3", "name": "c", "tones": ["bold"]},
-            {"id": "4", "name": "d", "tones": ["calm"]},
+            {"id": "4", "name": "d", "tones": ["muted"]},
             {"id": "5", "name": "e", "tones": ["ornate"]},
         ]
         reviews = [
             {"id": "1", "tones": ["warm"]},
             {"id": "2", "tones": ["minimal"]},
             {"id": "3", "tones": ["bold"]},
-            {"id": "4", "tones": ["calm"]},
+            {"id": "4", "tones": ["muted"]},
             {"id": "5", "tones": ["editorial"]},  # mismatch
         ]
         res = tag_tones.evaluate_agreement(preds, reviews, threshold=0.80)
@@ -85,6 +104,23 @@ class TagTonesTests(unittest.TestCase):
         self.assertEqual(merged["items"][0]["license"], "cc0")
         self.assertNotIn("tones", merged["items"][1])
         self.assertNotIn("tones", merged["items"][2])
+
+    def test_merge_skips_tags_from_other_taxonomy_version(self):
+        catalog = {"items": [{"id": "1", "name": "etching-1", "license_scope": "bundle"}]}
+        basis = tag_tones.build_tone_basis(
+            model="gemini-2.5-flash",
+            reviewed_by="human",
+            reviewed_at="2026-12-02",
+        )
+        stale = dict(basis, taxonomy_version="0.1")
+        merged, stats = tag_tones.merge_tones_into_catalog(
+            catalog,
+            [{"id": "1", "tones": ["minimal"], "tone_basis": stale}],
+            require_reviewed=True,
+        )
+        self.assertEqual(stats["skipped_invalid"], 1)
+        self.assertEqual(stats["updated"], 0)
+        self.assertNotIn("tones", merged["items"][0])
 
 
 if __name__ == "__main__":
