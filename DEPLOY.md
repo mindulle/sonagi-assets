@@ -13,6 +13,25 @@ k3s는 2026-10-31에 비활성화되었다. 현재 배포 기준은 **devops 단
 
 경로는 `ASSETS_LIBRARY_DIR`, `ASSETS_DB_FILE` 환경변수로 바꿀 수 있다.
 
+## 인증 시크릿
+
+인증 키는 저장소에 넣지 말고 `/opt/sonagi-assets/.env`에 설정한다. 키가 없으면
+Compose가 기동을 거부한다.
+
+```dotenv
+ASSETS_API_KEY=<충분히 긴 무작위 비밀값>
+```
+
+키를 발급할 때 `openssl rand -hex 32` 등으로 충분한 무작위 값을 만든다. 브라우저는
+`/login`에서 키를 입력해 12시간 HttpOnly·Secure 세션 쿠키를 받는다. 스크립트와
+에이전트는 `X-Api-Key` 헤더를 보낸다. `<img>` 및 EventSource처럼 헤더를 지정할 수 없는
+요청은 이미지(`/api/image/*`)와 `/canvas-stream`에 한해 `?token=`을 지원한다.
+쿠키/헤더 인증은 계속 사용할 수 있다. CORS는 draw·assets origin과 로컬 개발 origin만
+허용하며, PNA 응답 지원은 유지한다.
+
+키 교체 시 새 키를 `.env`에 반영하고 컨테이너를 재시작한다. 이전 키를 가진 쿠키와
+클라이언트 요청은 즉시 거부된다.
+
 ## 최초 준비
 
 ```bash

@@ -11,6 +11,7 @@ services:
     environment:
       GALLERY_LIBRARY_PATH: /app/data/Design.library/images
       ASSET_ALLOWLIST_PATH: /app/catalog/font-allowlist.json
+      ASSETS_API_KEY: ${ASSETS_API_KEY:?Set ASSETS_API_KEY in /opt/sonagi-assets/.env}
     volumes:
       - ${ASSETS_LIBRARY_DIR:-/srv/sonagi-assets/library}:/app/data
       - ${ASSETS_DB_FILE:-/srv/sonagi-assets/asset_hub.db}:/app/asset_hub.db
