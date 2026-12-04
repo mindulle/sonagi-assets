@@ -105,6 +105,9 @@ jobs:
                   python3 -m pip install --quiet pytest
                   python3 -m pytest test_brandkit.py -q
 
+            - name: Reference 납품 격리 가드 (ASSET-25)
+              run: python3 scripts/check_reference_isolation.py
+
             - name: 클라이언트 자산 테스트
               run: |
                   python3 -m pip install --quiet fastapi httpx sentry-sdk \

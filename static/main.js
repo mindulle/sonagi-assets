@@ -417,3 +417,317 @@ async function _uploadAsset() {
         document.getElementById("loading").style.display = "none";
     }
 }
+
+// Reference Hub UI (ASSET-20, ASSET-21)
+let refOffset = 0;
+let currentRefWorkId = null;
+
+function switchTab(tabName) {
+    const isRef = tabName === "references";
+    document.getElementById("materials-view").style.display = isRef ? "none" : "block";
+    document.getElementById("references-view").style.display = isRef ? "block" : "none";
+    document.getElementById("tab-materials").classList.toggle("active", !isRef);
+    document.getElementById("tab-references").classList.toggle("active", isRef);
+    if (isRef && document.getElementById("ref-gallery").children.length === 0) {
+        loadRefWorks(true);
+    }
+}
+
+async function loadRefWorks(reset) {
+    if (reset) {
+        refOffset = 0;
+        document.getElementById("ref-gallery").innerHTML = "";
+    }
+    const q = (document.getElementById("ref-search").value || "").trim();
+    const kind = document.getElementById("ref-kind").value || "";
+    const rights = document.getElementById("ref-rights").value || "";
+    const tag = (document.getElementById("ref-tag").value || "").trim();
+    const emptyEl = document.getElementById("ref-empty");
+    const statsEl = document.getElementById("ref-stats");
+    const loadMoreBtn = document.getElementById("ref-load-more");
+
+    emptyEl.style.display = "none";
+
+    try {
+        if (q) {
+            const params = new URLSearchParams({
+                q,
+                kind,
+                rights,
+                tag,
+                limit: "40",
+                offset: String(refOffset),
+            });
+            const res = await fetch(`/api/ref/search?${params.toString()}`);
+            if (res.status === 401 || res.status === 403) {
+                emptyEl.textContent = "권한이 없거나 로그인이 필요합니다.";
+                emptyEl.style.display = "block";
+                return;
+            }
+            const data = await res.json();
+            statsEl.textContent = `Search (${data.mode}): ${data.total} matches`;
+            renderRefSearchCards(data.results || []);
+            loadMoreBtn.style.display = "none";
+            return;
+        }
+
+        const params = new URLSearchParams({
+            kind,
+            rights,
+            tag,
+            limit: "40",
+            offset: String(refOffset),
+        });
+        const res = await fetch(`/api/ref/works?${params.toString()}`);
+        if (res.status === 401 || res.status === 403) {
+            emptyEl.textContent = "권한이 없거나 로그인이 필요합니다.";
+            emptyEl.style.display = "block";
+            return;
+        }
+        const data = await res.json();
+        const items = data.items || [];
+        statsEl.textContent = `Total ${data.total} reference works`;
+        if (reset && items.length === 0) {
+            emptyEl.textContent = "조건에 맞는 레퍼런스가 없습니다.";
+            emptyEl.style.display = "block";
+        }
+        renderRefWorkCards(items);
+        refOffset += items.length;
+        loadMoreBtn.style.display = refOffset < data.total ? "inline-block" : "none";
+    } catch (_e) {
+        emptyEl.textContent = "레퍼런스를 불러오는 중 오류가 발생했습니다.";
+        emptyEl.style.display = "block";
+    }
+}
+
+function renderRefWorkCards(items) {
+    const gallery = document.getElementById("ref-gallery");
+    for (const work of items) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.onclick = () => openRefModal(work.id);
+
+        const thumb = document.createElement("div");
+        thumb.className = "card-thumb";
+        if (work.has_cover) {
+            const img = document.createElement("img");
+            img.src = `/api/ref/image/work/${encodeURIComponent(work.id)}`;
+            img.alt = work.title;
+            img.loading = "lazy";
+            thumb.appendChild(img);
+        } else {
+            thumb.innerHTML = FOLDER_ICON_SVG;
+        }
+
+        const info = document.createElement("div");
+        info.className = "card-info";
+        const title = document.createElement("div");
+        title.className = "card-title";
+        title.textContent = work.title;
+
+        const badges = document.createElement("div");
+        badges.className = "ref-badges";
+        const kindBadge = document.createElement("span");
+        kindBadge.className = "ref-badge";
+        kindBadge.textContent = `${work.kind} · ${work.excerpt_count || 0}p`;
+        badges.appendChild(kindBadge);
+
+        if (work.rights === "internal-only") {
+            const intBadge = document.createElement("span");
+            intBadge.className = "ref-badge ref-badge-internal";
+            intBadge.textContent = "납품 불가";
+            badges.appendChild(intBadge);
+        } else if (work.rights) {
+            const rBadge = document.createElement("span");
+            rBadge.className = "ref-badge";
+            rBadge.textContent = work.rights;
+            badges.appendChild(rBadge);
+        }
+
+        info.appendChild(title);
+        info.appendChild(badges);
+        card.appendChild(thumb);
+        card.appendChild(info);
+        gallery.appendChild(card);
+    }
+}
+
+function renderRefSearchCards(results) {
+    const gallery = document.getElementById("ref-gallery");
+    const emptyEl = document.getElementById("ref-empty");
+    if (results.length === 0) {
+        emptyEl.textContent = "검색 결과가 없습니다.";
+        emptyEl.style.display = "block";
+        return;
+    }
+    for (const hit of results) {
+        const card = document.createElement("div");
+        card.className = "card";
+        if (hit.ref_type === "work") {
+            card.onclick = () => openRefModal(hit.ref_id);
+        }
+        const info = document.createElement("div");
+        info.className = "card-info";
+        const title = document.createElement("div");
+        title.className = "card-title";
+        title.textContent = `[${hit.ref_type}] ${hit.title}`;
+        const snippet = document.createElement("p");
+        snippet.style.fontSize = "12px";
+        snippet.style.color = "#666";
+        snippet.textContent = hit.snippet || "";
+        const badges = document.createElement("div");
+        badges.className = "ref-badges";
+        if (hit.rights === "internal-only") {
+            const b = document.createElement("span");
+            b.className = "ref-badge ref-badge-internal";
+            b.textContent = "납품 불가";
+            badges.appendChild(b);
+        }
+        info.appendChild(title);
+        info.appendChild(badges);
+        info.appendChild(snippet);
+        card.appendChild(info);
+        gallery.appendChild(card);
+    }
+}
+
+async function openRefModal(workId) {
+    currentRefWorkId = workId;
+    try {
+        const res = await fetch(`/api/ref/works/${encodeURIComponent(workId)}`);
+        if (!res.ok) return;
+        const work = await res.json();
+
+        document.getElementById("ref-modal-title").textContent = work.title;
+        document.getElementById("ref-modal-meta").textContent = [
+            work.kind,
+            work.creator,
+            work.year,
+            work.source_platform,
+        ]
+            .filter(Boolean)
+            .join(" · ");
+
+        const cover = document.getElementById("ref-modal-cover");
+        if (work.has_cover) {
+            cover.src = `/api/ref/image/work/${encodeURIComponent(work.id)}`;
+            cover.style.display = "block";
+        } else {
+            cover.style.display = "none";
+        }
+
+        const badgesEl = document.getElementById("ref-modal-badges");
+        badgesEl.innerHTML = "";
+        const rightsBadge = document.createElement("span");
+        rightsBadge.className =
+            work.rights === "internal-only" ? "ref-badge ref-badge-internal" : "ref-badge";
+        rightsBadge.textContent =
+            work.rights === "internal-only" ? "internal-only · 납품 불가" : work.rights;
+        badgesEl.appendChild(rightsBadge);
+
+        const srcLink = document.getElementById("ref-modal-source");
+        if (work.source_url) {
+            srcLink.href = work.source_url;
+            srcLink.textContent = work.source_url;
+            srcLink.style.display = "inline";
+        } else {
+            srcLink.style.display = "none";
+        }
+
+        const excerptsEl = document.getElementById("ref-modal-excerpts");
+        excerptsEl.innerHTML = "";
+        for (const ex of work.excerpts || []) {
+            const box = document.createElement("div");
+            box.className = "ref-excerpt-card";
+            if (ex.has_image) {
+                const img = document.createElement("img");
+                img.src = `/api/ref/image/excerpt/${encodeURIComponent(ex.id)}`;
+                img.alt = ex.title || ex.id;
+                box.appendChild(img);
+            }
+            const label = document.createElement("div");
+            label.textContent = ex.title || JSON.stringify(ex.locator);
+            box.appendChild(label);
+            excerptsEl.appendChild(box);
+        }
+
+        const diagramsEl = document.getElementById("ref-modal-diagrams");
+        diagramsEl.innerHTML = "";
+        for (const d of work.diagrams || []) {
+            const box = document.createElement("div");
+            box.className = "ref-diagram-box";
+            const h = document.createElement("h4");
+            h.textContent = d.title || "Diagram";
+            box.appendChild(h);
+            if (d.format === "svg" && d.content) {
+                const svgWrap = document.createElement("div");
+                svgWrap.innerHTML = d.content;
+                box.appendChild(svgWrap);
+            } else if (d.external_url) {
+                const a = document.createElement("a");
+                a.href = d.external_url;
+                a.target = "_blank";
+                a.rel = "noopener noreferrer";
+                a.textContent = "Excalidraw 도해 열기";
+                box.appendChild(a);
+            }
+            diagramsEl.appendChild(box);
+        }
+
+        const studiesEl = document.getElementById("ref-modal-studies");
+        studiesEl.innerHTML = "";
+        for (const st of work.studies || []) {
+            const card = document.createElement("div");
+            card.className = "ref-study-card";
+            const h = document.createElement("h4");
+            h.textContent = `${st.title} (${st.status})`;
+            card.appendChild(h);
+            const body = document.createElement("div");
+            body.innerHTML = st.body_html || "";
+            card.appendChild(body);
+            if (st.wiki_path) {
+                const a = document.createElement("a");
+                a.href = `obsidian://open?file=${encodeURIComponent(st.wiki_path)}`;
+                a.textContent = `위키 노트 열기 (${st.wiki_path})`;
+                card.appendChild(a);
+            }
+            studiesEl.appendChild(card);
+        }
+
+        document.getElementById("ref-modal").style.display = "flex";
+    } catch (_e) {
+        alert("Failed to load reference detail");
+    }
+}
+
+function closeRefModal() {
+    document.getElementById("ref-modal").style.display = "none";
+}
+
+async function submitRefStudy() {
+    if (!currentRefWorkId) return;
+    const title = (document.getElementById("ref-study-title").value || "").trim();
+    const wikiPath = (document.getElementById("ref-study-wiki").value || "").trim();
+    const bodyMd = document.getElementById("ref-study-body").value || "";
+    if (!title) return alert("Study title is required");
+
+    const res = await fetch("/api/ref/study", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            work_id: currentRefWorkId,
+            title,
+            wiki_path: wikiPath,
+            body_md: bodyMd,
+            status: "published",
+        }),
+    });
+    if (res.ok) {
+        document.getElementById("ref-study-title").value = "";
+        document.getElementById("ref-study-wiki").value = "";
+        document.getElementById("ref-study-body").value = "";
+        openRefModal(currentRefWorkId);
+    } else {
+        alert("Failed to save study");
+    }
+}

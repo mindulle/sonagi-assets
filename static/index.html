@@ -18,6 +18,7 @@
         <aside class="sidebar">
             <div class="sidebar-header">
                 <h2>Sonagi Asset Hub</h2>
+                <form method="post" action="/logout" style="margin-top: 8px;"><button type="submit">로그아웃</button></form>
             </div>
 
             <div class="sidebar-section">
@@ -37,32 +38,68 @@
 
         <!-- Main Content -->
         <main class="main-content">
-            <div class="header">
-                <input type="text" id="search" placeholder="Search tags, names, or extensions (e.g. png)..." onkeyup="if(event.key==='Enter') searchItems()">
-                <button type="button" onclick="searchItems()">Search</button>
-                <form method="post" action="/logout" style="margin-left:auto"><button type="submit">Log out</button></form>
-            </div>
+            <nav class="top-tabs" aria-label="Hub Sections">
+                <button type="button" id="tab-materials" class="tab-btn active" onclick="switchTab('materials')">Materials</button>
+                <button type="button" id="tab-references" class="tab-btn" onclick="switchTab('references')">References</button>
+            </nav>
 
-            <!-- Simple Upload Area -->
-            <div class="header" style="margin-top: 10px; background: #f1f2f6; padding: 15px; border-radius: 8px;">
-                <h4>Quick Upload</h4>
-                <input type="file" id="file-upload">
-                <input type="text" id="upload-tags" placeholder="Tags (comma separated)">
-                <button type="button" onclick="uploadAsset()">Upload</button>
-            </div>
+            <section id="materials-view">
+                <div class="header">
+                    <input type="text" id="search" placeholder="Search tags, names, or extensions (e.g. png)..." onkeyup="if(event.key==='Enter') searchItems()">
+                    <button type="button" onclick="searchItems()">Search</button>
+                </div>
 
-            <div id="stats" class="stats"></div>
+                <!-- Simple Upload Area -->
+                <div class="header" style="margin-top: 10px; background: #f1f2f6; padding: 15px; border-radius: 8px;">
+                    <h4>Quick Upload</h4>
+                    <input type="file" id="file-upload">
+                    <input type="text" id="upload-tags" placeholder="Tags (comma separated)">
+                    <button type="button" onclick="uploadAsset()">Upload</button>
+                </div>
 
-            <div class="gallery" id="gallery"></div>
+                <div id="stats" class="stats"></div>
 
-            <div id="loading" class="loading-container">
-                <div class="spinner"></div>
-                <span>Loading...</span>
-            </div>
+                <div class="gallery" id="gallery"></div>
+
+                <div id="loading" class="loading-container">
+                    <div class="spinner"></div>
+                    <span>Loading...</span>
+                </div>
+            </section>
+
+            <section id="references-view" style="display: none;">
+                <div class="header ref-filters">
+                    <input type="text" id="ref-search" placeholder="Search references (3+ chars FTS5, 1-2 chars fallback)..." onkeyup="if(event.key==='Enter') loadRefWorks(true)">
+                    <select id="ref-kind" onchange="loadRefWorks(true)">
+                        <option value="">All Kinds</option>
+                        <option value="painting">painting</option>
+                        <option value="web">web</option>
+                        <option value="mobile">mobile</option>
+                        <option value="course">course</option>
+                        <option value="video">video</option>
+                        <option value="clip">clip</option>
+                    </select>
+                    <select id="ref-rights" onchange="loadRefWorks(true)">
+                        <option value="">All Rights</option>
+                        <option value="public-domain">public-domain</option>
+                        <option value="link-only">link-only</option>
+                        <option value="internal-only">internal-only (납품 불가)</option>
+                    </select>
+                    <input type="text" id="ref-tag" placeholder="ref:tag..." onkeyup="if(event.key==='Enter') loadRefWorks(true)">
+                    <button type="button" onclick="loadRefWorks(true)">Search</button>
+                </div>
+
+                <div id="ref-stats" class="stats"></div>
+                <div id="ref-empty" class="ref-empty" style="display: none;"></div>
+                <div class="gallery" id="ref-gallery"></div>
+                <div style="text-align: center; margin-top: 16px;">
+                    <button type="button" id="ref-load-more" class="edit-btn" style="display: none;" onclick="loadRefWorks(false)">Load More</button>
+                </div>
+            </section>
         </main>
     </div>
 
-    <!-- Lightbox Modal -->
+    <!-- Lightbox Modal (Materials) -->
     <div id="lightbox" class="lightbox">
         <div class="lightbox-overlay" onclick="closeModal()"></div>
         <div class="lightbox-content">
@@ -91,6 +128,35 @@
                     <a id="modal-original-link" href="#" target="_blank" class="download-btn">View Original</a>
                     <button type="button" class="edit-btn" onclick="toggleEditMode(true)">Edit</button>
                     <button type="button" class="danger-btn" onclick="deleteAsset()">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reference Detail Modal -->
+    <div id="ref-modal" class="lightbox">
+        <div class="lightbox-overlay" onclick="closeRefModal()"></div>
+        <div class="lightbox-content ref-modal-content">
+            <button type="button" class="close-btn" onclick="closeRefModal()">&times;</button>
+            <div class="ref-modal-body">
+                <div class="ref-modal-header">
+                    <img id="ref-modal-cover" class="ref-modal-cover" src="" alt="Cover" style="display: none;">
+                    <div>
+                        <h2 id="ref-modal-title"></h2>
+                        <p id="ref-modal-meta" class="ref-modal-meta"></p>
+                        <div id="ref-modal-badges" class="ref-badges"></div>
+                        <p><a id="ref-modal-source" href="#" target="_blank" rel="noopener noreferrer"></a></p>
+                    </div>
+                </div>
+                <div id="ref-modal-excerpts" class="ref-excerpt-strip"></div>
+                <div id="ref-modal-diagrams" class="ref-diagrams"></div>
+                <div id="ref-modal-studies" class="ref-studies"></div>
+                <div class="ref-study-form">
+                    <h4>해설 추가 / 수정</h4>
+                    <input type="text" id="ref-study-title" class="tag-input" placeholder="Study title">
+                    <input type="text" id="ref-study-wiki" class="tag-input" placeholder="Wiki path (e.g. 03_Resources/References/...)">
+                    <textarea id="ref-study-body" class="tag-input" rows="3" placeholder="Markdown study note..."></textarea>
+                    <button type="button" class="edit-btn" style="margin-top: 8px;" onclick="submitRefStudy()">Save Study</button>
                 </div>
             </div>
         </div>

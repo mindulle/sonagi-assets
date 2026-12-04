@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
 
-from scripts import asset_prefs
+from scripts import asset_prefs, reference_hub
 
 try:
     from PIL import Image
@@ -109,6 +109,7 @@ def init_db():
                   FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE,
                   FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE)""")
     asset_prefs.init_prefs_table(conn)
+    reference_hub.init_reference_schema(conn)
     conn.commit()
     conn.close()
 
@@ -135,7 +136,7 @@ app = FastAPI()
 
 ASSETS_API_KEY = os.environ.get("ASSETS_API_KEY", "")
 SESSION_COOKIE = "asset_hub_session"
-QUERY_TOKEN_PATHS = ("/api/image/",)
+QUERY_TOKEN_PATHS = ("/api/image/", "/api/ref/image/")
 
 
 def _valid_api_key(candidate: Optional[str]) -> bool:
@@ -606,6 +607,177 @@ async def upload_file(file: UploadFile = File(...), tags: str = Form(""), annota
     res = process_import(asset_id, asset_name, ext, tmp_path, tag_list, annotation, "")
     os.remove(tmp_path)
     return res
+
+
+class RefStudyRequest(BaseModel):
+    id: Optional[str] = None
+    work_id: Optional[str] = None
+    title: str
+    body_md: str = ""
+    status: str = "draft"
+    wiki_path: str = ""
+    rights: Optional[str] = None
+    excerpt_ids: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
+
+
+class RefDiagramRequest(BaseModel):
+    id: Optional[str] = None
+    study_id: Optional[str] = None
+    work_id: Optional[str] = None
+    title: str = ""
+    format: str = "svg"
+    content: str = ""
+    external_url: str = ""
+
+
+class RefIngestRequest(BaseModel):
+    message_id: str
+    title: str = ""
+    content: str = ""
+    url: str = ""
+    author: str = ""
+    channel_id: str = ""
+    tags: List[str] = []
+    screenshot_path: str = ""
+
+
+@app.get("/api/ref/search")
+def ref_search(
+    q: str = "",
+    kind: str = "",
+    rights: str = "",
+    tag: str = "",
+    ref_type: str = "",
+    include_internal: bool = True,
+    limit: int = Query(50, le=100),
+    offset: int = Query(0, ge=0),
+):
+    conn = get_db()
+    try:
+        return reference_hub.search_references(
+            conn,
+            q,
+            kind=kind,
+            rights=rights,
+            tag=tag,
+            ref_type=ref_type,
+            include_internal=include_internal,
+            limit=limit,
+            offset=offset,
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/api/ref/works")
+def ref_works(
+    kind: str = "",
+    rights: str = "",
+    tag: str = "",
+    limit: int = Query(50, le=100),
+    offset: int = Query(0, ge=0),
+):
+    conn = get_db()
+    try:
+        return reference_hub.list_works(conn, kind=kind, rights=rights, tag=tag, limit=limit, offset=offset)
+    finally:
+        conn.close()
+
+
+@app.get("/api/ref/works/{work_id}")
+def ref_work_detail(work_id: str):
+    conn = get_db()
+    try:
+        detail = reference_hub.get_work_detail(conn, work_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Reference work not found")
+        return detail
+    finally:
+        conn.close()
+
+
+@app.get("/api/ref/image/{kind}/{ref_id}")
+def ref_image(kind: str, ref_id: str):
+    if kind not in ("work", "excerpt"):
+        raise HTTPException(status_code=400, detail="Invalid reference image kind")
+    conn = get_db()
+    try:
+        if kind == "work":
+            row = conn.execute("SELECT cover_path FROM works WHERE id = ?", (ref_id,)).fetchone()
+            path = row["cover_path"] if row else ""
+        else:
+            row = conn.execute("SELECT image_path FROM excerpts WHERE id = ?", (ref_id,)).fetchone()
+            path = row["image_path"] if row else ""
+        if path and os.path.exists(path):
+            return FileResponse(path)
+        return HTMLResponse(status_code=404, content="Not found")
+    finally:
+        conn.close()
+
+
+@app.post("/api/ref/study")
+def ref_upsert_study(req: RefStudyRequest):
+    conn = get_db()
+    try:
+        with conn:
+            study_id = reference_hub.upsert_study(
+                conn,
+                study_id=req.id,
+                work_id=req.work_id,
+                title=req.title,
+                body_md=req.body_md,
+                status=req.status,
+                wiki_path=req.wiki_path,
+                rights=req.rights,
+                excerpt_ids=req.excerpt_ids,
+                tags=req.tags,
+            )
+        return {"success": True, "id": study_id}
+    finally:
+        conn.close()
+
+
+@app.post("/api/ref/diagram")
+def ref_upsert_diagram(req: RefDiagramRequest):
+    conn = get_db()
+    try:
+        with conn:
+            diagram_id = reference_hub.upsert_diagram(
+                conn,
+                diagram_id=req.id,
+                study_id=req.study_id,
+                work_id=req.work_id,
+                title=req.title,
+                format=req.format,
+                content=req.content,
+                external_url=req.external_url,
+            )
+        return {"success": True, "id": diagram_id}
+    finally:
+        conn.close()
+
+
+@app.post("/api/ref/ingest")
+def ref_ingest_clip(req: RefIngestRequest):
+    conn = get_db()
+    try:
+        with conn:
+            return reference_hub.ingest_clip(
+                conn,
+                message_id=req.message_id,
+                title=req.title,
+                content=req.content,
+                url=req.url,
+                author=req.author,
+                channel_id=req.channel_id,
+                tags=req.tags,
+                screenshot_path=req.screenshot_path,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        conn.close()
 
 
 @app.get("/")
