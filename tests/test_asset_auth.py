@@ -8,6 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
+pytest.importorskip("fastapi", reason="Asset Hub runtime dependencies are not installed in the minimal CI test job")
+pytest.importorskip("httpx", reason="FastAPI TestClient requires httpx")
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
