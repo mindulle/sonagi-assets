@@ -106,7 +106,10 @@ jobs:
                   python3 -m pytest test_brandkit.py -q
 
             - name: 클라이언트 자산 테스트
-              run: python3 -m pytest tests -q
+              run: |
+                  python3 -m pip install --quiet fastapi httpx sentry-sdk \
+                    mcp==1.27.1 prometheus-fastapi-instrumentator sse-starlette
+                  python3 -m pytest tests -q
 
             - name: 셸 스크립트 검사
               run: |
