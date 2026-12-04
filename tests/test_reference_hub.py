@@ -235,6 +235,7 @@ class ReferenceHubTests(unittest.TestCase):
                 "rights_url": "",
             },
         ]
+
         def _fake_dl(_u: str, dest: Path) -> str:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(b"jpg")
@@ -302,7 +303,6 @@ class ReferenceHubTests(unittest.TestCase):
 
         row = self.conn.execute("SELECT body_md FROM studies WHERE id = 'note-1'").fetchone()
         self.assertEqual(row["body_md"], exact_note)
-
 
     def test_svg_sanitizer_blocks_entity_encoded_javascript(self) -> None:
         dirty = (
@@ -405,6 +405,7 @@ class ReferenceHubTests(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ref_doc").fetchone()[0], 0)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ref_tags").fetchone()[0], 0)
         self.assertEqual(reference_hub.count_orphan_fts_rows(self.conn), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
