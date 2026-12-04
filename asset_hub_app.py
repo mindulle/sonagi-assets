@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
 
-from scripts import asset_prefs, reference_hub
+from scripts import asset_prefs, normalize_material_tags, reference_hub
 
 try:
     from PIL import Image
@@ -252,52 +252,19 @@ def get_items(
     search: str = "",
     include_glyphs: bool = False,
     license_scope: str = "",
+    tag: str = "",
 ):
     conn = get_db()
     try:
-        c = conn.cursor()
-        conditions = []
-        params = []
-
-        if not include_glyphs:
-            conditions.append("tags NOT LIKE ?")
-            params.append("%kind:glyph%")
-
-        if license_scope:
-            conditions.append("tags LIKE ?")
-            params.append(f"%scope:{license_scope}%")
-
-        if search:
-            conditions.append("(name LIKE ? OR tags LIKE ? OR ext LIKE ?)")
-            search_term = "%" + search + "%"
-            params.extend([search_term, search_term, search_term])
-
-        base_query = "FROM items"
-        if conditions:
-            base_query += " WHERE " + " AND ".join(conditions)
-
-        count_query = f"SELECT COUNT(*) as total {base_query}"
-        c.execute(count_query, params)
-        total_count = c.fetchone()["total"]
-
-        query = f"SELECT * {base_query} ORDER BY created_at DESC LIMIT ? OFFSET ?"
-        list_params = params + [limit, offset]
-
-        c.execute(query, list_params)
-        rows = c.fetchall()
-
-        items = []
-        for r in rows:
-            items.append(
-                {
-                    "id": r["id"],
-                    "name": r["name"],
-                    "ext": r["ext"],
-                    "tags": json.loads(r["tags"]) if r["tags"] else [],
-                    "has_thumbnail": bool(r["thumbnail_path"]),
-                }
-            )
-        return {"total": total_count, "items": items}
+        return normalize_material_tags.query_items(
+            conn,
+            limit=limit,
+            offset=offset,
+            search=search,
+            include_glyphs=include_glyphs,
+            license_scope=license_scope,
+            tag=tag,
+        )
     finally:
         conn.close()
 
@@ -379,15 +346,8 @@ def update_item(item_id: str, req: UpdateItemRequest):
         tags_str = row["tags"]
 
         if req.tags is not None:
-            tags_str = json.dumps(req.tags)
-            # Update item_tags relations
-            c.execute("DELETE FROM item_tags WHERE item_id = ?", (item_id,))
-            for tag in req.tags:
-                c.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (tag,))
-                c.execute("SELECT id FROM tags WHERE name = ?", (tag,))
-                tag_id_row = c.fetchone()
-                if tag_id_row:
-                    c.execute("INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)", (item_id, tag_id_row[0]))
+            normalized_tags = normalize_material_tags.sync_item_tags(conn, item_id, req.tags, update_json=False)
+            tags_str = json.dumps(normalized_tags, ensure_ascii=False)
 
         c.execute("UPDATE items SET name = ?, tags = ?, annotation = ? WHERE id = ?", (name, tags_str, annotation, item_id))
         conn.commit()
@@ -543,15 +503,7 @@ def process_import(asset_id: str, asset_name: str, ext: str, src_file_path: Path
             ),
         )
 
-        for tag in req_tags:
-            c.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (tag,))
-            c.execute("SELECT id FROM tags WHERE name = ?", (tag,))
-            tag_id_row = c.fetchone()
-            if tag_id_row:
-                c.execute(
-                    "INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)",
-                    (asset_id, tag_id_row[0]),
-                )
+        normalize_material_tags.sync_item_tags(conn, asset_id, req_tags, update_json=True)
 
         conn.commit()
     finally:
