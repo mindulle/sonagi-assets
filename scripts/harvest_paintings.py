@@ -75,9 +75,7 @@ def fetch_met_paintings(
                 "rights": "public-domain",
                 "rights_basis": "The Met Open Access (CC0 Public Domain)",
                 "rights_url": rights_url,
-                "commentary": "\n\n".join(
-                    p for p in [obj.get("creditLine") or "", obj.get("medium") or "", obj.get("department") or ""] if p
-                ),
+                "commentary": "\n\n".join(p for p in [obj.get("creditLine") or "", obj.get("medium") or "", obj.get("department") or ""] if p),
             }
         )
     return items

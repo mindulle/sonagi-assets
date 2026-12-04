@@ -697,6 +697,19 @@ def ref_work_detail(work_id: str):
         conn.close()
 
 
+@app.delete("/api/ref/works/{work_id}")
+def ref_delete_work(work_id: str):
+    conn = get_db()
+    try:
+        with conn:
+            deleted = reference_hub.delete_work(conn, work_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Reference work not found")
+        return {"success": True}
+    finally:
+        conn.close()
+
+
 @app.get("/api/ref/image/{kind}/{ref_id}")
 def ref_image(kind: str, ref_id: str):
     if kind not in ("work", "excerpt"):

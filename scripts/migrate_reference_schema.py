@@ -23,14 +23,10 @@ def migrate_db(db_path: Path | str) -> dict[str, object]:
     conn = sqlite3.connect(str(db_path), timeout=20)
     conn.row_factory = sqlite3.Row
     try:
-        before_items = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='items'"
-        ).fetchone()
+        before_items = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='items'").fetchone()
         with conn:
             reference_hub.init_reference_schema(conn)
-        after_items = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='items'"
-        ).fetchone()
+        after_items = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='items'").fetchone()
         integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
         return {
             "db": str(db_path),

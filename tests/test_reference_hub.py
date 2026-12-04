@@ -235,12 +235,13 @@ class ReferenceHubTests(unittest.TestCase):
                 "rights_url": "",
             },
         ]
-        s1 = harvest_paintings.ingest_paintings(
-            self.conn, sample, self.ref_dir, download_fn=lambda _u, dest: (dest.parent.mkdir(parents=True, exist_ok=True), dest.write_bytes(b"jpg"), str(dest))[2]
-        )
-        s2 = harvest_paintings.ingest_paintings(
-            self.conn, sample, self.ref_dir, download_fn=lambda _u, dest: str(dest)
-        )
+        def _fake_dl(_u: str, dest: Path) -> str:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"jpg")
+            return str(dest)
+
+        s1 = harvest_paintings.ingest_paintings(self.conn, sample, self.ref_dir, download_fn=_fake_dl)
+        s2 = harvest_paintings.ingest_paintings(self.conn, sample, self.ref_dir, download_fn=lambda _u, dest: str(dest))
         self.assertEqual(s1["inserted"], 1)
         self.assertEqual(s1["skipped"], 1)
         self.assertEqual(s2["inserted"], 0)
@@ -302,6 +303,108 @@ class ReferenceHubTests(unittest.TestCase):
         row = self.conn.execute("SELECT body_md FROM studies WHERE id = 'note-1'").fetchone()
         self.assertEqual(row["body_md"], exact_note)
 
+
+    def test_svg_sanitizer_blocks_entity_encoded_javascript(self) -> None:
+        dirty = (
+            '<svg><a href="&#106;avascript:alert(1)">x</a>'
+            '<a xlink:href="&#x6a;avascript:alert(2)">y</a>'
+            '<a href="java&#x09;script:alert(3)">z</a>'
+            '<a href="https://example.com/ok">ok</a></svg>'
+        )
+        cleaned = reference_hub.sanitize_svg(dirty)
+        self.assertNotIn("javascript:", cleaned.lower())
+        self.assertNotIn("&#106;", cleaned)
+        self.assertNotIn("&#x6a;", cleaned)
+        self.assertIn('href="https://example.com/ok"', cleaned)
+
+    def test_work_rights_change_updates_inherited_search_rights(self) -> None:
+        reference_hub.init_reference_schema(self.conn)
+        with self.conn:
+            w_id, _ = reference_hub.upsert_work(
+                self.conn,
+                work_id="rights-w1",
+                kind="web",
+                title="권리 상속 테스트 작품",
+                source_platform="manual",
+                external_id="rw-1",
+                rights="public-domain",
+                body_for_search="타이포그래피 상속 검증",
+            )
+            reference_hub.upsert_excerpt(
+                self.conn,
+                excerpt_id="rights-ex1",
+                work_id=w_id,
+                title="조각 1",
+                body_text="타이포그래피 조각 본문",
+                rights=None,
+            )
+            reference_hub.upsert_study(
+                self.conn,
+                study_id="rights-st1",
+                work_id=w_id,
+                title="해설 1",
+                body_md="타이포그래피 해설 본문",
+                rights=None,
+            )
+
+        before = reference_hub.search_references(self.conn, "타이포", include_internal=False)
+        self.assertEqual(before["total"], 3)
+
+        # Change parent work rights to internal-only
+        with self.conn:
+            reference_hub.upsert_work(
+                self.conn,
+                work_id=w_id,
+                kind="web",
+                title="권리 상속 테스트 작품",
+                source_platform="manual",
+                external_id="rw-1",
+                rights="internal-only",
+                body_for_search="타이포그래피 상속 검증",
+            )
+
+        after_public = reference_hub.search_references(self.conn, "타이포", include_internal=False)
+        self.assertEqual(after_public["total"], 0)
+        after_internal = reference_hub.search_references(self.conn, "타이포", include_internal=True)
+        self.assertEqual(after_internal["total"], 3)
+
+    def test_work_deletion_cleans_ref_doc_and_fts(self) -> None:
+        reference_hub.init_reference_schema(self.conn)
+        with self.conn:
+            w_id, _ = reference_hub.upsert_work(
+                self.conn,
+                work_id="del-w1",
+                kind="course",
+                title="삭제 대상 타이포 강의",
+                rights="public-domain",
+                tags=["ref:del:test"],
+                body_for_search="삭제될 타이포그래피 본문",
+            )
+            reference_hub.upsert_excerpt(
+                self.conn,
+                excerpt_id="del-ex1",
+                work_id=w_id,
+                title="삭제 조각",
+                body_text="삭제될 타이포그래피 조각",
+                tags=["ref:del:ex"],
+            )
+            reference_hub.upsert_study(
+                self.conn,
+                study_id="del-st1",
+                work_id=w_id,
+                title="삭제 해설",
+                body_md="삭제될 타이포그래피 해설",
+            )
+
+        self.assertEqual(reference_hub.search_references(self.conn, "삭제될", include_internal=True)["total"], 3)
+
+        with self.conn:
+            deleted = reference_hub.delete_work(self.conn, w_id)
+        self.assertTrue(deleted)
+        self.assertEqual(reference_hub.search_references(self.conn, "삭제될", include_internal=True)["total"], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ref_doc").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ref_tags").fetchone()[0], 0)
+        self.assertEqual(reference_hub.count_orphan_fts_rows(self.conn), 0)
 
 if __name__ == "__main__":
     unittest.main()

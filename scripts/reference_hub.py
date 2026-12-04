@@ -25,7 +25,7 @@ _ITALIC_RE = re.compile(r"\*([^*]+)\*")
 _SVG_SCRIPT_RE = re.compile(r"<\s*script\b[^>]*>.*?<\s*/\s*script\s*>", re.IGNORECASE | re.DOTALL)
 _SVG_FOREIGN_RE = re.compile(r"<\s*foreignObject\b[^>]*>.*?<\s*/\s*foreignObject\s*>", re.IGNORECASE | re.DOTALL)
 _SVG_EVENT_RE = re.compile(r"""\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", re.IGNORECASE)
-_SVG_JS_HREF_RE = re.compile(r"""(?:href|xlink:href)\s*=\s*(?:"javascript:[^"]*"|'javascript:[^']*')""", re.IGNORECASE)
+_SVG_HREF_ATTR_RE = re.compile(r"""\s+(?:href|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
 
 
 def now_ms() -> int:
@@ -47,6 +47,7 @@ def init_reference_schema(conn: sqlite3.Connection) -> None:
     Never touches the legacy `items` table.
     """
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA recursive_triggers = ON;")
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS works (
@@ -158,18 +159,27 @@ def init_reference_schema(conn: sqlite3.Connection) -> None:
         AFTER DELETE ON works
         BEGIN
             DELETE FROM ref_tags WHERE ref_type = 'work' AND ref_id = OLD.id;
+            INSERT INTO ref_fts(ref_fts, rowid, title, body, tags, source)
+            SELECT 'delete', rowid, title, body, tags, source FROM ref_doc WHERE ref_type = 'work' AND ref_id = OLD.id;
+            DELETE FROM ref_doc WHERE ref_type = 'work' AND ref_id = OLD.id;
         END;
 
         CREATE TRIGGER IF NOT EXISTS trg_excerpts_delete_tags
         AFTER DELETE ON excerpts
         BEGIN
             DELETE FROM ref_tags WHERE ref_type = 'excerpt' AND ref_id = OLD.id;
+            INSERT INTO ref_fts(ref_fts, rowid, title, body, tags, source)
+            SELECT 'delete', rowid, title, body, tags, source FROM ref_doc WHERE ref_type = 'excerpt' AND ref_id = OLD.id;
+            DELETE FROM ref_doc WHERE ref_type = 'excerpt' AND ref_id = OLD.id;
         END;
 
         CREATE TRIGGER IF NOT EXISTS trg_studies_delete_tags
         AFTER DELETE ON studies
         BEGIN
             DELETE FROM ref_tags WHERE ref_type = 'study' AND ref_id = OLD.id;
+            INSERT INTO ref_fts(ref_fts, rowid, title, body, tags, source)
+            SELECT 'delete', rowid, title, body, tags, source FROM ref_doc WHERE ref_type = 'study' AND ref_id = OLD.id;
+            DELETE FROM ref_doc WHERE ref_type = 'study' AND ref_id = OLD.id;
         END;
         """
     )
@@ -315,9 +325,7 @@ def delete_ref_doc(conn: sqlite3.Connection, ref_type: str, ref_id: str, *, clea
 
 def count_orphan_fts_rows(conn: sqlite3.Connection) -> int:
     """Return count of FTS5 docsize rows whose rowid is missing from ref_doc."""
-    row = conn.execute(
-        "SELECT COUNT(*) FROM ref_fts_docsize WHERE id NOT IN (SELECT rowid FROM ref_doc)"
-    ).fetchone()
+    row = conn.execute("SELECT COUNT(*) FROM ref_fts_docsize WHERE id NOT IN (SELECT rowid FROM ref_doc)").fetchone()
     return int(row[0]) if row else 0
 
 
@@ -355,9 +363,7 @@ def search_references(
         params.append(ref_type)
 
     if tag:
-        conditions.append(
-            "EXISTS (SELECT 1 FROM ref_tags rt WHERE rt.ref_type = d.ref_type AND rt.ref_id = d.ref_id AND rt.tag = ?)"
-        )
+        conditions.append("EXISTS (SELECT 1 FROM ref_tags rt WHERE rt.ref_type = d.ref_type AND rt.ref_id = d.ref_id AND rt.tag = ?)")
         params.append(tag)
 
     if kind:
@@ -510,6 +516,16 @@ def upsert_work(
                 ts,
                 final_id,
             ),
+        )
+
+    if not created:
+        conn.execute(
+            "UPDATE ref_doc SET rights = ? WHERE ref_type = 'excerpt' AND ref_id IN (SELECT id FROM excerpts WHERE work_id = ? AND rights IS NULL)",
+            (rights, final_id),
+        )
+        conn.execute(
+            "UPDATE ref_doc SET rights = ? WHERE ref_type = 'study' AND ref_id IN (SELECT id FROM studies WHERE work_id = ? AND rights IS NULL)",
+            (rights, final_id),
         )
 
     upsert_ref_doc(
@@ -698,15 +714,37 @@ def render_safe_markdown(md_text: str) -> str:
     return "\n".join(html_parts)
 
 
+def _clean_svg_href(match: re.Match[str]) -> str:
+    val = match.group(1) if match.group(1) is not None else (match.group(2) if match.group(2) is not None else match.group(3) or "")
+    decoded = html.unescape(val)
+    normalized = re.sub(r"[\s\x00-\x1f\x7f]+", "", decoded).lower()
+    if normalized.startswith(("javascript:", "vbscript:", "data:text/html")):
+        return ""
+    return match.group(0)
+
+
 def sanitize_svg(svg_text: str) -> str:
-    """Strip script, foreignObject, inline event handlers, and javascript: hrefs from SVG."""
+    """Strip script, foreignObject, inline event handlers, and dangerous hrefs from SVG."""
     if not svg_text:
         return ""
     cleaned = _SVG_SCRIPT_RE.sub("", svg_text)
     cleaned = _SVG_FOREIGN_RE.sub("", cleaned)
     cleaned = _SVG_EVENT_RE.sub("", cleaned)
-    cleaned = _SVG_JS_HREF_RE.sub("", cleaned)
+    cleaned = _SVG_HREF_ATTR_RE.sub(_clean_svg_href, cleaned)
     return cleaned
+
+
+def delete_work(conn: sqlite3.Connection, work_id: str) -> bool:
+    """Delete a work and clean up all ref_doc, ref_fts, and ref_tags entries."""
+    ex_ids = [r[0] for r in conn.execute("SELECT id FROM excerpts WHERE work_id = ?", (work_id,)).fetchall()]
+    st_ids = [r[0] for r in conn.execute("SELECT id FROM studies WHERE work_id = ?", (work_id,)).fetchall()]
+    for ex_id in ex_ids:
+        delete_ref_doc(conn, "excerpt", ex_id)
+    for st_id in st_ids:
+        delete_ref_doc(conn, "study", st_id)
+    delete_ref_doc(conn, "work", work_id)
+    cur = conn.execute("DELETE FROM works WHERE id = ?", (work_id,))
+    return cur.rowcount > 0
 
 
 def list_works(
@@ -727,9 +765,7 @@ def list_works(
         conditions.append("w.rights = ?")
         params.append(rights)
     if tag:
-        conditions.append(
-            "EXISTS (SELECT 1 FROM ref_tags rt WHERE rt.ref_type = 'work' AND rt.ref_id = w.id AND rt.tag = ?)"
-        )
+        conditions.append("EXISTS (SELECT 1 FROM ref_tags rt WHERE rt.ref_type = 'work' AND rt.ref_id = w.id AND rt.tag = ?)")
         params.append(tag)
 
     where = (" WHERE " + " AND ".join(conditions)) if conditions else ""

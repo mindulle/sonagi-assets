@@ -31,9 +31,7 @@ FORBIDDEN_IDENTIFIERS = (
 
 FORBIDDEN_SQL_TABLES = ("works", "excerpts", "studies", "diagrams")
 _SQL_TABLE_RE = re.compile(
-    r"\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:\"|\'|`)?(?:"
-    + "|".join(FORBIDDEN_SQL_TABLES)
-    + r")(?:\"|\'|`)?\b",
+    r"\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:\"|\'|`)?(?:" + "|".join(FORBIDDEN_SQL_TABLES) + r")(?:\"|\'|`)?\b",
     re.IGNORECASE,
 )
 _IDENT_RE = re.compile(r"\b(?:" + "|".join(re.escape(x) for x in FORBIDDEN_IDENTIFIERS) + r")\b")
