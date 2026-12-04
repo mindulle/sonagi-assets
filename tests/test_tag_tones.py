@@ -1,6 +1,7 @@
 import hashlib
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
@@ -8,6 +9,22 @@ import tag_tones  # noqa: E402
 
 
 class TagTonesTests(unittest.TestCase):
+    def test_load_gemini_workbook_csv_adds_unreviewed_app_provenance(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", encoding="utf-8", newline="", delete=False) as f:
+            f.write("idx,id,name,tones,note\n1,asset-1,flower.svg,warm+vivid,gemini-app\n")
+            path = f.name
+        try:
+            records = tag_tones.load_tone_records(path)
+        finally:
+            os.unlink(path)
+        self.assertEqual(records[0]["tones"], ["warm", "vivid"])
+        basis = records[0]["tone_basis"]
+        self.assertEqual(basis["taxonomy_version"], "0.2")
+        self.assertEqual(basis["model"], "Google Gemini app (exact model version unknown)")
+        self.assertEqual(basis["prompt_version"], "tone-v0.2-gemini-app")
+        self.assertEqual(basis["reviewed_by"], "")
+        self.assertEqual(basis["reviewed_at"], "")
+
     def test_select_spike_sample_excludes_icons_glyphs_junk_and_sorts_by_sha256(self):
         items = [
             {"id": "icon-1", "kind": "asset", "topics": ["icon"], "junk": False},

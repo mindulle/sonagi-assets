@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 import collections
+import csv
 import datetime
 import hashlib
 import json
@@ -21,6 +22,8 @@ import urllib.request
 
 TAXONOMY_VERSION = "0.2"
 PROMPT_VERSION = "tone-2"
+GEMINI_APP_MODEL = "Google Gemini app (exact model version unknown)"
+GEMINI_APP_PROMPT_VERSION = "tone-v0.2-gemini-app"
 MAX_TONES = 2
 PASS_THRESHOLD = 0.80
 
@@ -303,6 +306,31 @@ def merge_tones_into_catalog(
     return merged, {"updated": updated, "skipped_invalid": skipped_invalid}
 
 
+def load_tone_records(path: str) -> list[dict]:
+    """JSON 태그 레코드 또는 워크북 CSV를 공통 병합 입력으로 읽는다."""
+    if path.lower().endswith(".csv"):
+        records = []
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                if not row.get("id"):
+                    continue
+                tones = [t.strip() for t in (row.get("tones") or "").split("+") if t.strip()]
+                records.append(
+                    {
+                        "id": row["id"].strip(),
+                        "tones": tones,
+                        "tone_basis": build_tone_basis(
+                            model=GEMINI_APP_MODEL,
+                            prompt_version=GEMINI_APP_PROMPT_VERSION,
+                        ),
+                    }
+                )
+        return records
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    return data if isinstance(data, list) else data.get("items", [])
+
+
 def _fetch_items_from_hub(hub_url: str, page_size: int = 100) -> list[dict]:
     items: list[dict] = []
     offset = 0
@@ -389,9 +417,9 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--out-json", required=True)
     p_eval.add_argument("--out-md", required=True)
 
-    p_merge = sub.add_parser("merge", help="검수 완료된 tones/tone_basis를 catalog.json에 병합")
+    p_merge = sub.add_parser("merge", help="톤 JSON 또는 Gemini 워크북 CSV를 catalog.json에 병합")
     p_merge.add_argument("--catalog", required=True)
-    p_merge.add_argument("--tones", required=True)
+    p_merge.add_argument("--tones", required=True, help="톤 JSON 또는 idx,id,name,tones,note CSV")
     p_merge.add_argument("--out", required=True)
     p_merge.add_argument("--allow-unreviewed", action="store_true")
 
@@ -459,7 +487,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "merge":
         catalog = json.load(open(args.catalog, encoding="utf-8"))
-        tones = json.load(open(args.tones, encoding="utf-8"))
+        tones = load_tone_records(args.tones)
         merged, stats = merge_tones_into_catalog(catalog, tones, require_reviewed=not args.allow_unreviewed)
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(merged, f, ensure_ascii=False, indent=1)
