@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import json
 import os
 import shutil
@@ -13,7 +14,7 @@ from typing import List, Optional, Union
 import sentry_sdk
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp import FastMCP
 from mcp.server.sse import SseServerTransport
@@ -132,11 +133,48 @@ if sentry_dsn:
 
 app = FastAPI()
 
+ASSETS_API_KEY = os.environ.get("ASSETS_API_KEY", "")
+SESSION_COOKIE = "asset_hub_session"
+QUERY_TOKEN_PATHS = ("/api/image/",)
+
+
+def _valid_api_key(candidate: Optional[str]) -> bool:
+    return bool(ASSETS_API_KEY) and bool(candidate) and hmac.compare_digest(candidate, ASSETS_API_KEY)
+
+
+@app.middleware("http")
+async def require_auth(request: Request, call_next):
+    """Protect the hub; only browser assets and the login form are public."""
+    path = request.url.path
+    is_public = path == "/login" or path.startswith("/static/")
+    if is_public:
+        return await call_next(request)
+
+    candidate = request.headers.get("x-api-key")
+    if not _valid_api_key(candidate):
+        candidate = request.cookies.get(SESSION_COOKIE)
+
+    if not _valid_api_key(candidate) and (path in ("/canvas-stream",) or any(path.startswith(prefix) for prefix in QUERY_TOKEN_PATHS)):
+        candidate = request.query_params.get("token")
+
+    if _valid_api_key(candidate):
+        return await call_next(request)
+
+    if path == "/" or path.startswith("/gallery"):
+        return RedirectResponse("/login", status_code=303)
+    return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+
+
 Instrumentator().instrument(app).expose(app)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "https://draw.sonagi.space",
+        "https://assets.sonagi.space",
+        "http://127.0.0.1",
+        "http://localhost",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -151,6 +189,59 @@ app.add_middleware(
     # https://developer.chrome.com/blog/private-network-access-preflight
     allow_private_network=True,
 )
+
+
+LOGIN_HTML = """<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset Hub 로그인</title>
+<style>
+body { font: 16px system-ui; max-width: 360px; margin: 12vh auto; padding: 24px; color: #222 }
+form { display: grid; gap: 12px }
+input, button { font: inherit; padding: 12px }
+button { cursor: pointer }
+</style>
+</head>
+<body>
+<h1>Asset Hub</h1>
+<form method="post" action="/login">
+<label for="key">API 키</label>
+<input id="key" name="api_key" type="password" autocomplete="current-password" required>
+<button type="submit">로그인</button>
+</form>
+</body>
+</html>"""
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return HTMLResponse(LOGIN_HTML)
+
+
+@app.post("/login")
+def login(api_key: str = Form(...)):
+    if not _valid_api_key(api_key):
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(
+        SESSION_COOKIE,
+        api_key,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        max_age=60 * 60 * 12,
+        path="/",
+    )
+    return response
+
+
+@app.post("/logout")
+def logout():
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    return response
 
 
 @app.get("/api/items")
