@@ -121,9 +121,7 @@ def query_items(
         params.append(f"%scope:{license_scope}%")
 
     if tag:
-        conditions.append(
-            "EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = items.id AND t.name = ?)"
-        )
+        conditions.append("EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = items.id AND t.name = ?)")
         params.append(tag)
 
     if search:
