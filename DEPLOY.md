@@ -103,3 +103,29 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:34920/
 
 - 결과: Trivy critical 34 → 8 (no-fix 잔여), high 712 → 349
 - 이미지는 로컬 태그로만 존재한다. 레지스트리에 올리려면 별도 push 필요.
+
+## Reference Hub 볼륨 및 썸네일 백업 (ASSET-26)
+
+| 경로 / 변수 | 역할 |
+| --- | --- |
+| `REFERENCES_DIR` (기본 `/srv/sonagi-assets/references`) | Reference 커버·교안 480px 썸네일 저장 경로 (`/app/references` 마운트 권장) |
+| `/api/ref/image/*` | 인증 세션 쿠키 또는 `?token=`으로 서빙 |
+
+### 스키마 마이그레이션 및 격리 검증 (호스트 실행)
+
+```bash
+# 1. 운영 DB 백업
+cp /srv/sonagi-assets/asset_hub.db /srv/sonagi-assets/asset_hub.db.bak.$(date +%Y%m%d-%H%M)
+
+# 2. 멱등 스키마 마이그레이션 (items 테이블 무변경)
+python3 scripts/migrate_reference_schema.py --db /srv/sonagi-assets/asset_hub.db
+
+# 3. 납품 격리 가드 확인
+python3 scripts/check_reference_isolation.py
+```
+
+### 썸네일 백업
+
+```bash
+rsync -a --delete /srv/sonagi-assets/references/ /home/ubuntu/backups/sonagi-assets-references/
+```

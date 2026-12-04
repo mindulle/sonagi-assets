@@ -247,3 +247,11 @@ python3 scripts/bundle_delivery.py --src dist --out delivery/<name> --name "<제
 | `content/*.md`                                                 | 실제 콘텐츠 예시 5종                          |
 | `styles/axes.json` · `styles/ornaments.json` · `styles/*.json` | 축 정의 + 장식 템플릿(2D·패턴) + 스킨 27종    |
 | `tokens/`                                                      | 프리미티브·시맨틱·Figma 변수                  |
+
+## 8. Reference Hub 계층 (ASSET-16 ~ ASSET-26)
+
+- **인증(ASSET-16)**: `ASSETS_API_KEY` 기반 세션 쿠키(`/login`, `/logout`), `X-Api-Key`, 제한적 `?token=` 경로(`/api/image/*`, `/api/ref/image/*`, `/canvas-stream`).
+- **스키마(ASSET-17)**: `works`, `excerpts`, `studies`, `study_excerpts`, `diagrams`, `ref_tags`, `ref_doc`, `ref_fts`(FTS5 trigram). 기존 `items` 테이블과 완전 분리.
+- **검색(ASSET-18)**: 3자 이상 `ref_fts` trigram 검색, 2자 이하 `LIKE` 폴백, `internal-only` 기본 필터링 지원 (`GET /api/ref/search`).
+- **격리 가드(ASSET-25)**: `scripts/check_reference_isolation.py`가 렌더/export/라이선스/번들 경로에서 Reference 테이블·모듈 참조를 CI에서 차단.
+- **UI·해설·수집(ASSET-19~24)**: `Materials | References` 탭 UI, 화이트리스트 마크다운/SVG 도해, Class101·명화·Discord/n8n(`POST /api/ref/ingest`)·Karakeep 이관 스크립트 구비 (대량 색인·이관은 호스트에서 실행).
