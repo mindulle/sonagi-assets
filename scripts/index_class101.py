@@ -32,20 +32,32 @@ def page_excerpt_id(rel_pdf_path: str, page_num: int) -> str:
 
 
 def _default_extract_pdf(pdf_path: Path, thumb_dir: Path, rel_pdf_path: str) -> list[dict[str, object]]:
-    """Extract text and render 480px thumbnails for each page using PyMuPDF (fitz)."""
-    import fitz  # type: ignore
+    """Extract text and render 480px thumbnails for each page using PDFium."""
+    import pypdfium2 as pdfium
 
     thumb_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha1(rel_pdf_path.encode("utf-8")).hexdigest()[:12]
     pages: list[dict[str, object]] = []
-    with fitz.open(str(pdf_path)) as doc:
-        for idx, page in enumerate(doc, start=1):
-            text = (page.get_text("text") or "").strip()
-            rect = page.rect
-            scale = THUMB_WIDTH / max(rect.width, 1.0)
-            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+    with pdfium.PdfDocument(str(pdf_path)) as doc:
+        for idx, page_index in enumerate(range(len(doc)), start=1):
+            page = doc[page_index]
+            try:
+                width, _ = page.get_size()
+                scale = THUMB_WIDTH / max(width, 1.0)
+                text_page = page.get_textpage()
+                try:
+                    text = text_page.get_text_bounded().strip()
+                finally:
+                    text_page.close()
+                bitmap = page.render(scale=scale, fill_color=(255, 255, 255, 255), rev_byteorder=True)
+                try:
+                    image = bitmap.to_pil().convert("RGB")
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
             thumb_path = thumb_dir / f"{digest}-p{idx}.png"
-            pix.save(str(thumb_path))
+            image.save(thumb_path, format="PNG")
             pages.append({"page": idx, "text": text, "thumb_path": str(thumb_path)})
     return pages
 
