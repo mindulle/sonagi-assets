@@ -182,6 +182,23 @@ class ImportImagePackArtworkTypeTests(unittest.TestCase):
         self.assertTrue(str(self.db).startswith(tempfile.gettempdir()))
         self.assertNotIn("/srv/sonagi-assets", str(self.db))
 
+    def test_generated_at_defaults_to_utc_without_flag(self):
+        """`--generated-at` 없이 돌아도 죽지 않는다(Python 3.10 `datetime.UTC` 부재).
+
+        2단계 파일럿에서 `datetime.datetime.now(datetime.UTC)`가 3.10에서
+        `AttributeError: module 'datetime' has no attribute 'UTC'`로 터졌다.
+        기본 경로가 `datetime.timezone.utc`를 쓰는지 실제 CLI 실행으로 고정한다.
+        """
+        summary = run_import(self.db, self.library, self.src, "--origin", "generated")
+        self.assertEqual(summary["created"], 2)
+        rows = {row["name"]: row for row in fetch(self.db)}
+        for row in rows.values():
+            annotation = json.loads(row["annotation"])
+            stamp = annotation["generator"]["generated_at"]
+            # ISO8601 + UTC 오프셋(+00:00). 로컬 naive 시간이면 실패한다.
+            self.assertTrue(stamp.endswith("+00:00"), stamp)
+            self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$")
+
 
 if __name__ == "__main__":
     unittest.main()
