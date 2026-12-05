@@ -17,7 +17,7 @@ python3 scripts/golden_render.py --styles editorial --breakpoints desktop
 | `test_data/golden/all-blocks.md`             | 12블록 content.md 픽스처(배포 금지 문구 포함)                                  |
 | `test_data/golden/catalog.json`              | 픽스처 자산 7개 — 아이콘 4 · 도판 3, 자체 제작 CC0                             |
 | `test_data/golden/icons/` · `illustrations/` | 로컬 SVG. 경로는 저장소 루트 기준 상대 경로                                    |
-| `test_data/golden/baseline.json`             | 18렌더의 `svg_sha256` · `manifest_sha256` · 바이트 · 캔버스 높이 · 레이어 순서 |
+| `test_data/golden/baseline.json`             | 42렌더의 `svg_sha256` · `manifest_sha256` · 바이트 · 캔버스 높이 · 레이어 순서 |
 | `scripts/golden_render.py`                   | 렌더·비교                                                                      |
 | `out/golden/`                                | 렌더 산출물(커밋하지 않음)                                                     |
 
@@ -33,6 +33,10 @@ CI에도 그대로 넣을 수 있다(ASSET-5). 스타일 7종은 렌더 경로�
 | `swiss` | split | columns | |
 | `art-nouveau` | center | cards | 장식 축 |
 | `minimal` | split | cards | density 0.92 |
+
+`center`는 도판이 있으면 텍스트 아래에 도판을 함께 그린다(2026-12-05 복구). 그래서
+brutalist·art-nouveau의 desktop 렌더 4장은 높이가 늘고 `illo-slot`/`illo-raster`
+레이어가 붙었다. 나머지 38렌더는 바이트까지 그대로다.
 
 ## 2. 결과 읽는 법
 

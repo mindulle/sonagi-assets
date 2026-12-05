@@ -116,6 +116,9 @@ jobs:
                     mcp==1.27.1 prometheus-fastapi-instrumentator sse-starlette
                   python3 -m pytest tests -q
 
+            - name: 이미지 중심 히어로 스모크
+              run: python3 scripts/smoke_image_hero.py
+
             - name: 셸 스크립트 검사
               run: |
                   python3 -m pip install --quiet shellcheck-py
@@ -129,6 +132,18 @@ jobs:
                       --tokens tokens/semantic.json --out "out/axis-$s" --breakpoint desktop >/dev/null
                     test -f "out/axis-$s/golden-all-blocks.svg"
                   done
+            - name: 29스타일 L1 린트 (29/29 PASS)
+              run: |
+                  rm -rf out/sweep-29
+                  for f in styles/*.json; do
+                    s=$(basename "$f" .json)
+                    case "$s" in axes|ornaments) continue;; esac
+                    python3 scripts/render_recipe.py --recipe out/golden/recipe.json \
+                      --style "styles/$s.json" --catalog test_data/golden/catalog.json \
+                      --tokens tokens/semantic.json --out "out/sweep-29/$s" --breakpoint desktop >/dev/null
+                  done
+                  python3 scripts/lint_render.py --dir out/sweep-29 --recursive --tokens tokens/semantic.json --quiet
+                  test "$(ls -d out/sweep-29/*/ | wc -l)" = "29"
             - name: 패턴 라인 모드
               run: |
                   python3 scripts/render_recipe.py --recipe out/golden/recipe.json \

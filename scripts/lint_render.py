@@ -43,6 +43,7 @@ from contract import FIELDS, RULESET, ruleset_version  # noqa: E402
 
 NUM = re.compile(r"-?\d+(?:\.\d+)?")
 HEX = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+RGBA = re.compile(r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)")
 SEVERITY_RANK = {"pass": 0, "warn": 1, "fail": 2}
 
 
@@ -79,6 +80,57 @@ def contrast(a, b):
     la, lb = luminance(a), luminance(b)
     hi, lo = max(la, lb), min(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def rgb_to_hex(rgb):
+    return "#" + "".join(f"{max(0, min(255, round(c * 255))):02x}" for c in rgb)
+
+
+def parse_color(value):
+    """HEX 또는 rgba(...) → ((r, g, b) 0~1, alpha 0~1)."""
+    if not value:
+        return None
+    v = value.strip()
+    if HEX.match(v):
+        rgb = hex_rgb(v)
+        return (rgb, 1.0) if rgb else None
+    match = RGBA.match(v)
+    if match:
+        rgb = tuple(float(match.group(i)) / 255 for i in (1, 2, 3))
+        alpha = float(match.group(4)) if match.group(4) is not None else 1.0
+        return rgb, max(0.0, min(1.0, alpha))
+    return None
+
+
+def composite(fg, alpha, bg):
+    return tuple(alpha * f + (1 - alpha) * b for f, b in zip(fg, bg))
+
+
+def gradient_stops(root):
+    """linearGradient id → 가장 불투명한(진한) 정지점 (rgb, alpha).
+
+    텍스트는 보통 스크림의 진한 쪽에 놓이므로 가장 불투명한 정지점을 실효
+    면으로 본다 — 그 면이 텍스트 뒤를 실제로 덮는 색에 가장 가깝다.
+    """
+    stops = {}
+    for el in root.iter():
+        if local(el.tag) != "linearGradient":
+            continue
+        ident = el.get("id")
+        if not ident:
+            continue
+        best = None
+        for stop in el:
+            if local(stop.tag) != "stop":
+                continue
+            parsed = parse_color(stop.get("stop-color"))
+            if parsed is None:
+                continue
+            if best is None or parsed[1] >= best[1]:
+                best = parsed
+        if best:
+            stops[ident] = best
+    return stops
 
 
 def text_width(text, size):
@@ -119,19 +171,28 @@ class Lint:
         return self.rules.get(rule_id, {}).get(key, default)
 
 
-def collect_text(root):
+def collect_text(root, resolve=None):
     """(text, size, x, anchor, fill, letter-spacing, local_fills).
 
     `local_fills`는 텍스트가 놓인 그룹(`<g id>`) 안의 rect 채우기다. 버튼 글자는
     캔버스 배경이 아니라 버튼 면 위에 있으므로, 대비 계산은 둘 다 후보로 둔다.
+    `resolve`는 fill 문자열을 hex로 바꾸는 함수다 — 스크림 그라디언트처럼
+    `url(#...)`인 채우기를 실효 면으로 해석할 때 쓴다.
     """
     out = []
 
     def rect_fills(el, into):
         if local(el.tag) == "rect":
             fill = el.get("fill")
-            if fill and HEX.match(fill.strip()):
+            if not fill:
+                return
+            fill = fill.strip()
+            if HEX.match(fill):
                 into.append(fill)
+            elif resolve is not None:
+                resolved = resolve(fill)
+                if resolved:
+                    into.append(resolved)
 
     def walk(el, fill=None, skip=False, group_fills=None):
         tag = local(el.tag)
@@ -248,12 +309,32 @@ def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
             surface = hex_rgb(tokens.get(manifest["theme"], {}).get("surface", ""))
         except (OSError, json.JSONDecodeError, AttributeError):
             surface = None
+    gradients = gradient_stops(root)
+
+    def resolve_fill(fill):
+        """`url(#...)` 스크림 채우기를 실효 면 hex로 바꾼다.
+
+        가장 불투명한 정지점을 페이지 배경 위에 합성한다. 스크림이 이미지를
+        거의 덮으면(α≈0.94) 그 면은 사실상 배경색이므로, 텍스트 대비는 이미지
+        픽셀이 아니라 스크림 면을 기준으로 잰다 — 이미지가 뒤에 있다고 대비
+        실패로 몰지 않기 위해서다.
+        """
+        if not fill or not fill.startswith("url("):
+            return None
+        ident = fill[4:].rstrip(")").lstrip("#")
+        parsed = gradients.get(ident)
+        if parsed is None:
+            return None
+        rgb, alpha = parsed
+        base = background or (0.0, 0.0, 0.0)
+        return rgb_to_hex(composite(rgb, alpha, base))
+
     body_min = lint_state.param("text.contrast", "body")
     large_min = lint_state.param("text.contrast", "large")
     large_px = lint_state.param("text.contrast", "large_px")
     floor = lint_state.param("text.contrast", "floor", 3.0)
     flunks, warnings = [], []
-    for content, size, _, _, fill, _, local_fills in collect_text(root):
+    for content, size, _, _, fill, _, local_fills in collect_text(root, resolve_fill):
         rgb = hex_rgb(fill or "")
         if rgb is None or not content:
             continue
