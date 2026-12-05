@@ -7,6 +7,10 @@
 스타일 팩(`styles/*.json`)이 스킨을 결정한다:
 색상·반경·보더·그림자·서체·대소문자·밀도·일러스트 처리·히어로 레이아웃.
 
+래스터 정책(`--raster-policy`): `auto`(기본)는 사진·생성 이미지·`raster:preserve`
+태그를 단 자산을 다크에서도 원색으로 두고, 태그 없는 선화·레거시 도판만 기존처럼
+픽셀 반전한다. `preserve`/`invert`로 전부 고정할 수도 있다.
+
 사용::
 
     python3 render_recipe.py --recipe recipes/landing-hero.json \\
@@ -181,6 +185,41 @@ def host_path(p):
     return p
 
 
+# --- 래스터 다크 정책 ------------------------------------------------------
+# 사진·생성 이미지를 RGB 반전하면 하늘은 주황, 피부는 청록이 된다. 반전은
+# 선화·레거시 도판(종이/잉크)에만 맞는 변환이므로 자산 단위로 정책을 나눈다.
+
+RASTER_PRESERVE_TAGS = ("kind:photo", "origin:generated", "raster:preserve")
+RASTER_INVERT_TAGS = ("raster:invert",)
+# 일러스트 슬롯에 들어갈 수 있는 종류(사진도 일러스트 슬롯을 쓴다)
+RASTER_SLOT_KINDS = {"kind:illustration", "kind:photo"}
+
+
+def raster_tags(item):
+    return {str(tag) for tag in (item.get("tags") or [])}
+
+
+def raster_policy_for(item, policy="auto"):
+    """이 래스터를 다크에서 반전할지(invert) 보존할지(preserve) 정한다.
+
+    우선순위: 명시 태그(`raster:invert`/`raster:preserve`) > CLI 전역
+    (`preserve`/`invert`) > 보존 태그(`kind:photo`·`origin:generated`) > 반전.
+    태그 없는 선화·레거시 도판은 반전으로 떨어져 기존 골든이 그대로다.
+    """
+    if policy not in ("auto", "preserve", "invert"):
+        raise SystemExit(f"알 수 없는 raster_policy: {policy}")
+    tags = raster_tags(item)
+    if "raster:preserve" in tags:
+        return "preserve"
+    if "raster:invert" in tags:
+        return "invert"
+    if policy != "auto":
+        return policy
+    if tags & set(RASTER_PRESERVE_TAGS):
+        return "preserve"
+    return "invert"
+
+
 def inline_styles(body, css):
     """Illustrator의 .st0{} 클래스를 요소 속성으로 옮긴다(클래스 충돌 방지)."""
     rules = {}
@@ -281,6 +320,10 @@ class Renderer:
         self.raster_dir = "assets"
         self.out_dir = None
         self.raster_written = {}
+        # 다크 래스터 정책: auto(태그로 판단) | preserve(전부 보존) | invert(전부 반전)
+        self.raster_policy = "auto"
+        # 보존 래스터에 적용할 부드러운 대비/스크림 안전 패스(0=끔)
+        self.raster_soft_contrast = 0.0
 
     def case(self, text):
         return text.upper() if self.upper else text
@@ -293,7 +336,7 @@ class Renderer:
         kinds = {x for x in item["tags"] if x.startswith("kind:")}
         if kind == "icon" and "kind:icon" not in kinds:
             raise SystemExit(f"asset kind mismatch: {name} is not an icon")
-        if kind == "illustration" and "kind:illustration" not in kinds:
+        if kind == "illustration" and not (kinds & RASTER_SLOT_KINDS):
             raise SystemExit(f"asset kind mismatch: {name} is not an illustration")
         scope = item.get("license_scope")
         if scope == "blocked" and self.strict:
@@ -355,37 +398,18 @@ class Renderer:
             self.raster_written[name] = len(raw)
         return f"{self.raster_dir}/{name}"
 
-    def raster_image(self, path, x, y, w, h, clip):
+    def raster_image(self, path, x, y, w, h, clip, policy="invert"):
         ext = Path(path).suffix.lower()
         mime = "image/png" if ext == ".png" else "image/jpeg"
         raw = Path(path).read_bytes()
         limit = getattr(self, "embed_max_width", 0)
         if getattr(self, "dark", False):
-            # 다크에서는 픽셀을 뒤집어 다시 인코딩한다. SVG 필터와 달리 Figma에서도 유지된다.
-            try:
-                from io import BytesIO
-
-                from PIL import Image, ImageOps
-            except ImportError as exc:  # pragma: no cover
-                raise SystemExit("다크 래스터 반전에는 Pillow가 필요합니다: pip install pillow") from exc
-            im = Image.open(BytesIO(raw))
-            if im.mode in ("RGBA", "LA", "P"):
-                rgba = im.convert("RGBA")
-                r, g, b, a = rgba.split()
-                im = Image.merge(
-                    "RGBA",
-                    (ImageOps.invert(r), ImageOps.invert(g), ImageOps.invert(b), a),
-                )
-            else:
-                im = ImageOps.invert(im.convert("RGB"))
-            buf = BytesIO()
-            if im.mode == "RGBA":
-                im.save(buf, "PNG", optimize=True)
-                mime = "image/png"
-            else:
-                im.save(buf, "JPEG", quality=82, optimize=True)
-                mime = "image/jpeg"
-            raw = buf.getvalue()
+            # 다크 처리: 선화·레거시 도판은 픽셀을 뒤집고(종이↔잉크),
+            # 사진·생성 이미지는 원색을 지킨다(반전하면 하늘이 주황이 된다).
+            if policy == "invert":
+                raw, mime = self._invert_raster(raw, mime)
+            elif getattr(self, "raster_soft_contrast", 0.0):
+                raw, mime = self._soften_raster(raw, mime)
         if limit and ext in (".jpg", ".jpeg", ".png"):
             try:
                 from io import BytesIO
@@ -410,6 +434,46 @@ class Renderer:
             f'href="{href}"/></g>'
         )
 
+    def _invert_raster(self, raw, mime):
+        """선화 도판의 종이·잉크를 뒤집는다(기존 동작, 바이트 고정)."""
+        try:
+            from io import BytesIO
+
+            from PIL import Image, ImageOps
+        except ImportError as exc:  # pragma: no cover
+            raise SystemExit("다크 래스터 반전에는 Pillow가 필요합니다: pip install pillow") from exc
+        im = Image.open(BytesIO(raw))
+        if im.mode in ("RGBA", "LA", "P"):
+            rgba = im.convert("RGBA")
+            r, g, b, a = rgba.split()
+            im = Image.merge(
+                "RGBA",
+                (ImageOps.invert(r), ImageOps.invert(g), ImageOps.invert(b), a),
+            )
+        else:
+            im = ImageOps.invert(im.convert("RGB"))
+        buf = BytesIO()
+        if im.mode == "RGBA":
+            im.save(buf, "PNG", optimize=True)
+            mime = "image/png"
+        else:
+            im.save(buf, "JPEG", quality=82, optimize=True)
+            mime = "image/jpeg"
+        return buf.getvalue(), mime
+
+    def _soften_raster(self, raw, mime):
+        """보존 래스터에 부드러운 대비만 얹는다(반전 아님, 스크림 아래 가독 보정)."""
+        from io import BytesIO
+
+        from PIL import Image, ImageEnhance
+
+        factor = 1.0 + max(0.0, min(1.0, float(self.raster_soft_contrast)))
+        im = Image.open(BytesIO(raw)).convert("RGB")
+        im = ImageEnhance.Contrast(im).enhance(factor)
+        buf = BytesIO()
+        im.save(buf, "JPEG", quality=88, optimize=True)
+        return buf.getvalue(), "image/jpeg"
+
     def illustration(self, spec, x, y, w, h):
         if not spec:
             return ""
@@ -427,7 +491,8 @@ class Renderer:
             self._clip_seq += 1
             clip = f"clip-{name}-{self._clip_seq}"
             clip_def = f'<clipPath id="{clip}"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{self.radius}"/></clipPath>'
-            return clip_def + self.raster_image(host_path(item["path"]), x, y, w, h, clip)
+            policy = raster_policy_for(item, self.raster_policy)
+            return clip_def + self.raster_image(host_path(item["path"]), x, y, w, h, clip, policy=policy)
         body, vb = inner_svg(host_path(item["path"]))
         if getattr(self, "dark", False):
             body = invert_colors(body)
@@ -440,6 +505,33 @@ class Renderer:
             + f'<g id="illo-{name}" clip-path="url(#{clip})"><g{filt}>'
             + f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{vb}" '
             + f'preserveAspectRatio="xMidYMid slice">{body}</svg></g></g>'
+        )
+
+    def illustration_bare(self, spec, x, y, w, h):
+        """클립·프레임 없이 도판 본체만 그린다(풀블리드 배경용)."""
+        if not spec:
+            return ""
+        name = self.pick_illustration(spec)
+        if self.illustration_mode == "hidden":
+            return ""
+        item = self.asset(name, "illustration")
+        if item.get("ext") in ("jpg", "jpeg", "png"):
+            self._clip_seq += 1
+            clip = f"clip-{name}-{self._clip_seq}"
+            clip_def = f'<clipPath id="{clip}"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>'
+            policy = raster_policy_for(item, self.raster_policy)
+            return clip_def + self.raster_image(host_path(item["path"]), x, y, w, h, clip, policy=policy)
+        body, vb = inner_svg(host_path(item["path"]))
+        if getattr(self, "dark", False):
+            body = invert_colors(body)
+        self._clip_seq += 1
+        clip = f"clip-{name}-{self._clip_seq}"
+        clip_def = f'<clipPath id="{clip}"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>'
+        return (
+            clip_def
+            + f'<g id="illo-{name}" clip-path="url(#{clip})">'
+            + f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{vb}" '
+            + f'preserveAspectRatio="xMidYMid slice">{body}</svg></g>'
         )
 
     # --- text --------------------------------------------------------------
@@ -588,6 +680,196 @@ class Renderer:
         parts.append(self.text(m, by + bh + 22, self.case(block.get("note", "")), 11, 400, c["text-muted"]))
         return f'<g id="hero">{"".join(parts)}</g>', by + bh + 26 - y0
 
+    # --- 이미지 중심 히어로 ------------------------------------------------
+    # 세 모드 모두 배경 이미지와 텍스트 사이에 스크림/카드 면을 둔다. 텍스트는
+    # 그 면 위에 놓이므로 대비는 토큰 쌍(background↔text)으로 보장된다.
+
+    @staticmethod
+    def _rgba(value, alpha):
+        raw = value.lstrip("#")
+        if len(raw) == 3:
+            raw = "".join(ch * 2 for ch in raw)
+        r, g, b = (int(raw[i : i + 2], 16) for i in (0, 2, 4))
+        return f"rgba({r},{g},{b},{max(0.0, min(1.0, alpha)):.3f})"
+
+    def _gradient_def(self, ident, color, direction="bottom"):
+        """direction 방향으로 투명→불투명으로 짙어지는 선형 그라디언트."""
+        if direction == "bottom":
+            coords = 'x1="0" y1="0" x2="0" y2="1"'
+        elif direction == "top":
+            coords = 'x1="0" y1="1" x2="0" y2="0"'
+        elif direction == "right":
+            coords = 'x1="0" y1="0" x2="1" y2="0"'
+        else:
+            coords = 'x1="1" y1="0" x2="0" y2="0"'
+        return (
+            f'<defs><linearGradient id="{ident}" {coords}>'
+            f'<stop offset="0" stop-color="{self._rgba(color, 0.0)}"/>'
+            f'<stop offset="0.45" stop-color="{self._rgba(color, 0.12)}"/>'
+            f'<stop offset="0.72" stop-color="{self._rgba(color, 0.58)}"/>'
+            f'<stop offset="1" stop-color="{self._rgba(color, 0.94)}"/>'
+            "</linearGradient></defs>"
+        )
+
+    def hero_center(self, block, W, y0):
+        """중앙 정렬 히어로 + 도판. 예전 center 분기는 도판을 조용히 버렸다."""
+        c = self.colors
+        s = self.scale
+        cx = W / 2
+        m = self.M
+        art_w = min(W - 2 * m, 1000)
+        art_h = art_w * 0.5
+        text_max = min(W - 2 * m, 900)
+        size = 74 * s
+        title = self.wrap_title(self.case(block["title"]), size, text_max)
+        lines = title.count("\n") + 1
+        title_y = y0 + 150
+        body_y = title_y + (lines - 1) * size * 1.12 + 56
+        body = self.wrap(self.case(block["body"]), 18 * s, text_max)
+        body_lines = body.count("\n") + 1
+        bw, bh = 244, 60
+        bx = cx - bw / 2
+        by = body_y + (body_lines - 1) * 18 * s * 1.55 + 52
+        art_y = by + bh + 52
+        parts = [
+            self.text(cx, y0 + 70, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, anchor="middle", tracking=4),
+            self.text(cx, title_y, title, size, 700, family=self.f_display, anchor="middle", leading=1.12),
+            self.text(cx, body_y, body, 18 * s, 400, c["text-secondary"], anchor="middle", leading=1.55),
+            f'<g id="cta">{self.card(bx, by, bw, bh, c["accent"])}'
+            + self.text(cx, by + 39, self.case(block["cta"]), 16, 700, c["accent-ink"], anchor="middle")
+            + "</g>",
+            self.illustration(block["illustration"], cx - art_w / 2, art_y, art_w, art_h),
+        ]
+        note_y = art_y + art_h + 26
+        if block.get("note"):
+            parts.append(self.text(cx, note_y, self.case(block["note"]), 12, 400, c["text-muted"], anchor="middle"))
+        bottom = note_y + 6
+        return f'<g id="hero">{"".join(parts)}</g>', bottom - y0
+
+    def hero_full_bleed_scrim(self, block, W, y0):
+        """풀블리드 배경 이미지 + 방향성 스크림 + 하단 타이포/CTA."""
+        c = self.colors
+        s = self.scale
+        m = 56
+        hero_h = 640
+        size = 68 * s
+        text_max = min(W - 2 * m, 820)
+        title = self.wrap_title(self.case(block["title"]), size, text_max)
+        lines = title.count("\n") + 1
+        body = self.wrap(self.case(block["body"]), 18 * s, text_max)
+        body_lines = body.count("\n") + 1
+        bw, bh = 232, 58
+        # 아래에서 위로 계산해 텍스트 블록을 하단에 붙인다.
+        by = y0 + hero_h - 96 - bh
+        body_y = by - (body_lines - 1) * 18 * s * 1.55 - 28
+        title_baseline = body_y - 34
+        title_top = title_baseline - (lines - 1) * size * 1.12 - size * 0.8
+        grad = f"scrim-grad-{self._clip_seq}"
+        self._clip_seq += 1
+        parts = [
+            self._gradient_def(grad, c["background"], "bottom"),
+            self.illustration_bare(block["illustration"], 0, y0, W, hero_h),
+            f'<rect id="scrim" x="0" y="{y0}" width="{W}" height="{hero_h}" fill="url(#{grad})"/>',
+            self.text(m, title_top, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, tracking=3.2),
+            self.text(m, title_baseline, title, size, 700, c["text"], family=self.f_display, leading=1.12),
+            self.text(m, body_y, body, 18 * s, 400, c["text-secondary"], leading=1.55),
+            f'<g id="cta">{self.card(m, by, bw, bh, c["accent"])}'
+            + self.text(m + 28, by + 37, self.case(block["cta"]), 16, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], m + bw - 44, by + 20, 18, c["accent-ink"])
+            + "</g>",
+        ]
+        if block.get("note"):
+            parts.append(self.text(m + bw + 24, by + 37, self.case(block["note"]), 13, 400, c["text-muted"]))
+        return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
+    def hero_editorial_overlap(self, block, W, y0):
+        """비대칭 대형 이미지(약 64%) + 좌측 표면 카드가 겹치는 편집 레이아웃."""
+        c = self.colors
+        s = self.scale
+        hero_h = 600
+        img_w = W * 0.64
+        img_x = W - img_w - 56
+        img_y = y0 + 10
+        img_h = hero_h - 20
+        card_w = min(W * 0.46, 620)
+        card_x = 56
+        card_h = 420
+        card_y = y0 + (hero_h - card_h) / 2
+        pad = 44
+        size = 60 * s
+        inner_w = card_w - pad * 2
+        title = self.wrap_title(self.case(block["title"]), size, inner_w)
+        lines = title.count("\n") + 1
+        title_y = card_y + 128
+        body = self.wrap(self.case(block["body"]), 16 * s, inner_w)
+        body_y = title_y + (lines - 1) * size * 1.12 + 44
+        bw, bh = 220, 56
+        by = card_y + card_h - 40 - bh
+        parts = [
+            self.illustration(block["illustration"], img_x, img_y, img_w, img_h),
+            (
+                f'<rect id="hero-card" x="{card_x}" y="{card_y}" width="{card_w}" height="{card_h}" '
+                f'rx="{self.radius}" fill="{c["surface"]}" stroke="{c["border"]}" stroke-width="{self.border_w}"/>'
+            ),
+            self.text(card_x + pad, card_y + 66, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, tracking=3),
+            self.text(card_x + pad, title_y, title, size, 700, c["text"], family=self.f_display, leading=1.12),
+            self.text(card_x + pad, body_y, body, 16 * s, 400, c["text-secondary"], leading=1.5),
+            f'<g id="cta">{self.card(card_x + pad, by, bw, bh, c["accent"])}'
+            + self.text(card_x + pad + 28, by + 36, self.case(block["cta"]), 16, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], card_x + pad + bw - 44, by + 19, 18, c["accent-ink"])
+            + "</g>",
+        ]
+        if block.get("note"):
+            parts.append(self.text(card_x + pad, by + bh + 24, self.case(block["note"]), 11, 400, c["text-muted"]))
+        return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
+    def hero_split_framed(self, block, W, y0):
+        """편집형 58:42 분할 — 오른쪽 이미지에 헤어라인 프레임과 캡션."""
+        c = self.colors
+        s = self.scale
+        hero_h = 520
+        gap = 56
+        text_w = (W - 112 - gap) * 0.58
+        img_w = (W - 112 - gap) - text_w
+        img_x = 56 + text_w + gap
+        img_y = y0 + 8
+        img_h = hero_h - 46
+        size = 60 * s
+        title = self.wrap_title(self.case(block["title"]), size, text_w)
+        lines = title.count("\n") + 1
+        title_y = y0 + 132
+        body = self.wrap(self.case(block["body"]), 17 * s, text_w)
+        body_lines = body.count("\n") + 1
+        body_y = title_y + (lines - 1) * size * 1.12 + 44
+        bw, bh = 220, 56
+        by = body_y + (body_lines - 1) * 17 * s * 1.5 + 44
+        parts = [
+            self.text(56, y0 + 44, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, tracking=3),
+            self.text(56, title_y, title, size, 700, family=self.f_display, leading=1.12),
+            self.text(56, body_y, body, 17 * s, 400, c["text-secondary"], leading=1.5),
+            f'<g id="cta">{self.card(56, by, bw, bh, c["accent"])}'
+            + self.text(56 + 28, by + 36, self.case(block["cta"]), 16, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], 56 + bw - 44, by + 19, 18, c["accent-ink"])
+            + "</g>",
+            self.illustration(block["illustration"], img_x, img_y, img_w, img_h),
+            # 헤어라인 프레임 — 이미지 바로 바깥을 1px로 두른다.
+            (
+                f'<rect x="{img_x - 10}" y="{img_y - 10}" width="{img_w + 20}" height="{img_h + 20}" '
+                f'fill="none" stroke="{c["border"]}" stroke-width="1"/>'
+            ),
+            self.text(
+                img_x,
+                img_y + img_h + 32,
+                self.case(block.get("note") or block.get("eyebrow") or ""),
+                11,
+                400,
+                c["text-muted"],
+                family=self.f_mono,
+                tracking=1.2,
+            ),
+        ]
+        return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
     def hero(self, block, W, y0):
         c = self.colors
         s = self.scale
@@ -595,6 +877,12 @@ class Renderer:
             return self.hero_mobile(block, W, y0)
         if not block.get("illustration"):
             return self.hero_plain(block, W, y0)
+        if self.hero_layout == "full-bleed-scrim":
+            return self.hero_full_bleed_scrim(block, W, y0)
+        if self.hero_layout == "editorial-overlap":
+            return self.hero_editorial_overlap(block, W, y0)
+        if self.hero_layout == "split-framed":
+            return self.hero_split_framed(block, W, y0)
         if self.hero_layout == "asymmetric":
             return self.hero_asymmetric(block, W, y0)
         if self.hero_layout == "poster":
@@ -602,28 +890,7 @@ class Renderer:
         if self.hero_layout == "split-reverse":
             return self.hero_split_reverse(block, W, y0)
         if self.hero_layout == "center":
-            cx = W / 2
-            size = 86 * s
-            lines = block["title"].count("\n") + 1
-            title_y = y0 + 170
-            # 제목이 두 줄이면 본문·CTA를 그만큼 내린다(고정 좌표면 겹친다)
-            body_y = title_y + (lines - 1) * size * 1.08 + 70
-            parts = [
-                self.text(cx, y0 + 70, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, anchor="middle", tracking=4),
-                self.text(cx, title_y, self.case(block["title"]), size, 700, family=self.f_display, anchor="middle"),
-                self.text(cx, body_y, self.case(block["body"]), 20 * s, 400, c["text-secondary"], anchor="middle"),
-            ]
-            bw, bh = 240, 64
-            bx = cx - bw / 2
-            by = body_y + 60
-            parts.append(
-                f'<g id="cta">{self.card(bx, by, bw, bh, c["accent"])}'
-                + self.text(cx, by + 40, self.case(block["cta"]), 16, 700, c["accent-ink"], anchor="middle")
-                + "</g>"
-            )
-            parts.append(self.text(cx, by + 104, self.case(block.get("note", "")), 13, 400, c["text-muted"], anchor="middle"))
-            return f'<g id="hero">{"".join(parts)}</g>', by + 110 - y0
-
+            return self.hero_center(block, W, y0)
         size = 64 * s
         lines = block["title"].count("\n") + 1
         title_h = size * 1.12 * lines
@@ -1377,6 +1644,19 @@ def main():
     ap.add_argument("--raster-mode", default="embed", choices=("embed", "link"), help="래스터 임베드(embed) 또는 파일 1벌 참조(link)")
     ap.add_argument("--raster-dir", default="assets", help="link 모드에서 이미지를 둘 하위 폴더")
     ap.add_argument(
+        "--raster-policy",
+        default="auto",
+        choices=("auto", "preserve", "invert"),
+        help="다크 래스터 정책: auto(사진·생성 이미지 보존, 선화 반전) · preserve(전부 보존) · invert(전부 반전)",
+    )
+    ap.add_argument("--no-invert-raster", action="store_true", help="--raster-policy preserve의 별칭(사진 반전 금지)")
+    ap.add_argument(
+        "--raster-soft-contrast",
+        type=float,
+        default=0.0,
+        help="보존 래스터에 다크에서 얹는 부드러운 대비(0=끔, 0.15 권장)",
+    )
+    ap.add_argument(
         "--pattern-mode",
         default="tile",
         choices=("tile", "line"),
@@ -1444,6 +1724,8 @@ def main():
     r.embed_max_width = args.embed_max_width
     r.raster_mode = args.raster_mode
     r.raster_dir = args.raster_dir
+    r.raster_policy = "preserve" if args.no_invert_raster else args.raster_policy
+    r.raster_soft_contrast = args.raster_soft_contrast
     r.out_dir = Path(args.out)
     r.bp = args.breakpoint
     r.M = 56 if args.breakpoint == "desktop" else (32 if args.breakpoint == "tablet" else 20)

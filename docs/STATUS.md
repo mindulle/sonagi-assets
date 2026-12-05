@@ -55,7 +55,7 @@ scope 태그가 충돌하면 `bundle < output < blocked` 순으로 보수적으�
 | 축             | 값                                                                                       |
 | -------------- | ---------------------------------------------------------------------------------------- |
 | 블록           | 12종 (header·hero·stats·features·logos·quote·faq·cta·footer·table·pricing·gallery)       |
-| 스타일         | 29종(문서화 27 + 축 스모크 2) — palette 20 × type 11 × geometry 9 × layout 7 × ornament 15 |
+| 스타일         | 29종(문서화 27 + 축 스모크 2) — palette 20 × type 11 × geometry 9 × layout 17 × ornament 15 |
 | 브레이크포인트 | desktop 1440 · tablet 768 · mobile 390                                                   |
 | 테마           | light · dark (`dark: true`)                                                              |
 | 장식           | 축(`ornament`) 15종 + 배경 패턴(dots·hatch, 타일) — 템플릿은 JSON                        |

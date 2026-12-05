@@ -301,17 +301,18 @@
             ]
         },
         "brutalist|desktop|light": {
-            "svg_sha256": "7c3350cc6ad9ae52822efcc55939b261bafb8eaf5e7095b65992cd561c6a9525",
-            "svg_bytes": 17083,
-            "manifest_sha256": "744e4ab63478bbb77616113ca568bfd3ce7bb8977e4390405ae5c637aefc71d4",
+            "svg_sha256": "d6c7131183fbe33ccae02000891a4f94314d9971022d1797315c8144e50d1069",
+            "svg_bytes": 17953,
+            "manifest_sha256": "79a55306223ae1dc76719e6c2fd83bcd623df88ef7212c91e9db1298163c07a1",
             "canvas": {
                 "width": 1440,
-                "height": 3160
+                "height": 3745
             },
             "layers": [
                 "header",
                 "hero",
                 "cta",
+                "illo-slot",
                 "stats",
                 "stat-1",
                 "stat-2",
@@ -345,17 +346,18 @@
             ]
         },
         "brutalist|desktop|dark": {
-            "svg_sha256": "7a288284cf1b5826a9b8a30c0e0cbaa44967aa7e63c55d409343d4fec3073b13",
-            "svg_bytes": 17083,
-            "manifest_sha256": "609b0744ec19e6d0552df137170b561ce56e5d6604498ba99e5e724694c932ad",
+            "svg_sha256": "f9ba6cf3f4dadbe8b3957ec248221a438c32e8fc05ab2defd0c44b9a99b0a5bd",
+            "svg_bytes": 17953,
+            "manifest_sha256": "46ae955dad573ceb2e4740326c8846dd237373a07371a51aa9543163879607af",
             "canvas": {
                 "width": 1440,
-                "height": 3160
+                "height": 3745
             },
             "layers": [
                 "header",
                 "hero",
                 "cta",
+                "illo-slot",
                 "stats",
                 "stat-1",
                 "stat-2",
@@ -1389,17 +1391,18 @@
             ]
         },
         "art-nouveau|desktop|light": {
-            "svg_sha256": "679154fa26b72508c5083db959eb60adf4fe89d07e680ff1461e48cb965f3b07",
-            "svg_bytes": 98457,
-            "manifest_sha256": "874f88582feeed319e4c8b30073915f42053f1791f369bd60edd3e9a7553c000",
+            "svg_sha256": "0d0debb60d33648f85f41f1e120afd2b5aac98e7736e328850803e3ee95e35ce",
+            "svg_bytes": 171529,
+            "manifest_sha256": "e8b0b0875f42bcf5a734ceb4a5d9684843fe8c8f60bbb71f1bc6bc0f58a4c6c9",
             "canvas": {
                 "width": 1440,
-                "height": 3951
+                "height": 4526
             },
             "layers": [
                 "header",
                 "hero",
                 "cta",
+                "illo-raster",
                 "ornament",
                 "stats",
                 "stat-1",
@@ -1443,17 +1446,18 @@
             ]
         },
         "art-nouveau|desktop|dark": {
-            "svg_sha256": "38fbf920ad78bce8414db823a2672e1b94a6c920262d69bd86d6efe31da8f1f9",
-            "svg_bytes": 99877,
-            "manifest_sha256": "879087372754099b3bcb978976d0b25671b9ce086efd6da04769de3df85554ba",
+            "svg_sha256": "50cf4555aae2917a56d752a450108d10b54270fbc5cfba4f4cdcf754c7a27bf6",
+            "svg_bytes": 174369,
+            "manifest_sha256": "80731242e254d35100caab818cc97dfdc7eee9d7150936d1f852346aa50e2795",
             "canvas": {
                 "width": 1440,
-                "height": 3951
+                "height": 4526
             },
             "layers": [
                 "header",
                 "hero",
                 "cta",
+                "illo-raster",
                 "ornament",
                 "stats",
                 "stat-1",

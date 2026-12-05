@@ -118,8 +118,17 @@ render_recipe.py ... --embed-max-width 900
 
 | 블록     | 변형                                                                                           |
 | -------- | ---------------------------------------------------------------------------------------------- |
-| hero     | `split`(좌우) · `center`(중앙) · `asymmetric`(이미지 우측 블리드) · `poster`(패널+전면 이미지) |
+| hero     | `split`(좌우) · `center`(중앙+도판) · `asymmetric`(이미지 우측 블리드) · `poster`(패널+전면 이미지) · `split-reverse`(거울상 split) · `full-bleed-scrim`(풀블리드 배경+스크림) · `editorial-overlap`(비대칭 대형 이미지+오버랩 카드) · `split-framed`(58:42 편집 분할+헤어라인 프레임) |
 | features | `cards`(카드 3열) · `list`(번호+룰) · `columns`(상단 룰 3단)                                   |
+
+이미지 중심 히어로 세 모드(`full-bleed-scrim`·`editorial-overlap`·`split-framed`)는
+배경 이미지와 타이포 사이에 스크림(`<rect id="scrim">`)이나 표면 카드
+(`<rect id="hero-card">`)를 둔다. 그래서 글자 대비는 이미지 픽셀이 아니라 그 면으로
+잰다 — `lint_render.py`의 `text.contrast`가 `url(#...)` 그라디언트의 가장 진한
+정지점을 페이지 배경에 합성해 실효 면을 계산한다.
+
+`center`는 도판이 있으면 텍스트 아래에 도판을 함께 그린다(예전에는 도판을 조용히
+버렸다). 도판은 `block.illustration`을 그대로 쓴다.
 
 `canvas.height`가 `"auto"`이거나 스타일 팩에 `auto_height: true`가 있으면
 콘텐츠 높이에 맞춰 캔버스를 늘린다(magazine·poster가 사용).
@@ -227,7 +236,7 @@ python3 scripts/recipe_schema.py recipes/*.json        # 스키마·블록 요�
 | `palette`  | `axes.palette[*].colors` | 14종                            |
 | `type`     | `axes.type[*]`           | 11종 (서체·자간·배율·한글 서체) |
 | `geometry` | `axes.geometry[*]`       | 9종 (반경·선 두께·그림자)       |
-| `layout`   | `axes.layout[*]`         | 7종 (hero·features·header)      |
+| `layout`   | `axes.layout[*]`         | 17종 (hero·features·header)      |
 
 해석은 `scripts/style_axes.py`가 한다. 순서는 palette → type → geometry → layout →
 스타일 파일의 명시 값(우선). 기존 형태(`colors`·`type` 객체를 직접 가진 파일)도 그대로 동작한다.
@@ -389,19 +398,36 @@ done
 
 ### 다크 모드의 도판
 
-다크 렌더에서는 도판의 종이·잉크를 뒤집는다(`#e8e2d6` → 어두운 종이, 검은 선 → 밝은 선).
+다크 렌더에서 `raster_policy`가 `invert`인 도판은 종이·잉크를 뒤집는다
+(`#e8e2d6` → 어두운 종이, 검은 선 → 밝은 선).
 
 | 자산 | 방법 | Figma |
 | --- | --- | --- |
 | 벡터 | 인라인 시 hex 색을 채널별 반전 | 유지 (색만 바뀜) |
-| 래스터 | 임베드 시 픽셀 반전(Pillow, JPEG q82) | 유지 (실제 픽셀이 바뀜) |
+| 래스터(선화·레거시) | 임베드 시 픽셀 반전(Pillow, JPEG q82) | 유지 (실제 픽셀이 바뀜) |
+| 래스터(사진·생성) | **원색 보존**(선택 시 부드러운 대비만) | 유지 |
 
 래스터 반전은 렌더 시점에 Pillow로 처리한다. JPEG 재인코딩 바이트가 Pillow
-버전에 따라 달라질 수 있어 `requirements.txt`와 CI에서 `pillow==12.2.0`으로
+버전에 따라 달라질 수 있어 `requirements.txt`와 CI에서 `pillow==13.0.0`으로
 고정한다. 링크 모드에서는 뒤집힌 바이트가 내용 해시에 들어가 라이트·다크가
 서로 다른 파일을 쓴다.
 
 반전은 색만 바꾸고 좌표·클립은 그대로라 레이아웃과 결정론이 유지된다.
+
+#### 사진 다크 보호 (`--raster-policy`)
+
+사진·생성 이미지를 RGB 반전하면 하늘은 주황, 피부는 청록이 된다. 반전은 선화·
+레거시 도판에만 맞는 변환이므로 자산 단위로 정책을 나눈다.
+
+| 값 | 동작 |
+| --- | --- |
+| `auto`(기본) | 태그가 `kind:photo`·`origin:generated`·`raster:preserve`면 보존, 아니면 반전 |
+| `preserve` | 모든 래스터 보존 (`--no-invert-raster` 별칭) |
+| `invert` | 모든 래스터 반전(레거시 동작 고정) |
+
+명시 태그 `raster:invert`/`raster:preserve`가 CLI 전역보다 우선한다. 태그 없는
+선화·레거시 도판은 그대로 반전으로 떨어져 기존 골든 42렌더가 바이트까지 같다.
+`--raster-soft-contrast 0.15`면 보존 사진에 반전 없이 부드러운 대비만 얹는다.
 
 ## 매니페스트
 
@@ -857,8 +883,32 @@ render_recipe.py --recipe recipes/studio-plan-dark.json --style styles/swiss.jso
 검증된 대비(8종): 본문 17.2–17.7 · 보조 11.4–11.7 · 흐린 글자 7.1–7.4 · 액센트 위 글자 5.9–17.4.
 보더는 장식이라 1.9–2.1로 낮다(정보 전달에 쓰지 않는다).
 
-주의: 래스터 일러스트는 다크에서도 밝다. 또 `height="auto"` 캔버스에서 배경 사각형이
-`height="auto"`로 나가던 버그를 이 작업에서 고쳤다(이전에는 배경이 투명했다).
+주의: 사진·생성 래스터는 다크에서도 원색을 지킨다(`--raster-policy auto`). 선화
+도판은 픽셀 반전된다. 또 `height="auto"` 캔버스에서 배경 사각형이
+`height="auto"`로 나가던 버그를 고쳤다(이전에는 배경이 투명했다).
+
+## §11 래스터 후처리
+
+`scripts/image_postprocess.py`는 사진·생성 이미지에 적용하는 결정론적 후처리
+4종을 모은다. LLM·외부 호출이 없고 Pillow만 쓴다. 입력 Image를 바꾸지 않고 새
+Image를 돌려준다.
+
+| 함수 | 무엇을 하나 | 결정론 |
+| --- | --- | --- |
+| `paper_grain(image, strength, seed)` | 미세 모노 노이즈로 지류 질감 | 시드 고정 타일 |
+| `palette_quantize(image, colors)` | 팔레트 축소(기본 디더 없음) | 같은 입력 → 같은 팔레트 |
+| `contrast_scrim(image, color, alpha, direction)` | 방향성 스크림으로 글자 대비 확보 | 고정 LUT 마스크 |
+| `smart_crop(image, aspect, focal)` | 초점/엔트로피 크롭으로 종횡비 맞춤 | 고정 순서 탐색 |
+
+```bash
+python3 scripts/image_postprocess.py photo.jpg --out out/photo-crop.jpg \
+  --op crop --aspect 1.7778 --focal 0.5,0.35
+```
+
+`smart_crop`은 `focal=(fx, fy)`가 있으면 그 점을 크롭 창 중앙에 둔다(인물·제품
+중심 보존). 없으면 엣지 에너지 합이 가장 큰 창을 고른다. 단위 테스트는
+`tests/test_image_postprocess.py`가 결정론·비어있지 않은 크기·초점 보존·스크림
+대비 상승을 검증한다.
 
 ## 결정론
 

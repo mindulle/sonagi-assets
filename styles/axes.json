@@ -531,6 +531,18 @@
             "hero": "center",
             "features_layout": "list",
             "header": "rule"
+        },
+        "full-bleed-scrim": {
+            "hero": "full-bleed-scrim",
+            "header": "rule"
+        },
+        "editorial-overlap": {
+            "hero": "editorial-overlap",
+            "header": "rule"
+        },
+        "split-framed": {
+            "hero": "split-framed",
+            "header": "rule"
         }
     },
     "ornament": {
