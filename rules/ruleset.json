@@ -49,6 +49,15 @@
             "description": "blocked 자산이 들어갔거나 license_ok가 false인가"
         },
         {
+            "id": "image.layout_match",
+            "severity": "fail",
+            "full_bleed_layouts": ["full-bleed-scrim"],
+            "full_bleed_keys": ["full_bleed"],
+            "allowed_line_art_layouts": ["split-framed", "gallery-pedestal", "asymmetric-split"],
+            "allowed_line_art_spatial": ["split-4-6", "pedestal", "framed", "overlap", "split"],
+            "description": "선화(line_art)는 풀블리드 배경 오버레이에 깔지 않는다 — 프레임·페디스털·분할만. 사진(dense_photo)은 풀블리드/페디스털/분할 모두 허용"
+        },
+        {
             "id": "contract.present",
             "severity": "fail",
             "description": "매니페스트에 계약 헤더 4칸이 있는가"
