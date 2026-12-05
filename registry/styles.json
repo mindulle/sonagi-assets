@@ -2,7 +2,7 @@
     "schema": 1,
     "styles": [
         {
-            "id": "arch-classic@6721abdbf248",
+            "id": "arch-classic@7cf81be6c21b",
             "name": "arch-classic",
             "file": "styles/arch-classic.json",
             "sha256": "5680cfab7c89",
@@ -17,7 +17,7 @@
             "density": 1.0
         },
         {
-            "id": "art-nouveau@105369d3cb00",
+            "id": "art-nouveau@c7c3ccc627e0",
             "name": "art-nouveau",
             "file": "styles/art-nouveau.json",
             "sha256": "01675fff3e64",
@@ -33,7 +33,7 @@
             "density": 1.05
         },
         {
-            "id": "bead-editorial@364db2b01a51",
+            "id": "bead-editorial@68396c8fdbc9",
             "name": "bead-editorial",
             "file": "styles/bead-editorial.json",
             "sha256": "3686abb4eb42",
@@ -152,7 +152,7 @@
             "density": 1.05
         },
         {
-            "id": "floral-editorial@c60c54f071a9",
+            "id": "floral-editorial@a096d0e38cd0",
             "name": "floral-editorial",
             "file": "styles/floral-editorial.json",
             "sha256": "c314a17cf81f",
@@ -346,7 +346,7 @@
             "density": 1.0
         },
         {
-            "id": "sketch@f57bb769a24e",
+            "id": "sketch@5f86586dd28a",
             "name": "sketch",
             "file": "styles/sketch.json",
             "sha256": "61d4fce88114",
@@ -361,7 +361,7 @@
             "density": 1.0
         },
         {
-            "id": "sonagi-blog@43ff1beb8fb0",
+            "id": "sonagi-blog@d98ecec4b6d8",
             "name": "sonagi-blog",
             "file": "styles/sonagi-blog.json",
             "sha256": "845d8dd9f9a8",
@@ -390,7 +390,7 @@
             "density": 1.0
         },
         {
-            "id": "swiss@10cfb1a1905d",
+            "id": "swiss@20373ce7284c",
             "name": "swiss",
             "file": "styles/swiss.json",
             "sha256": "325a9a696426",
@@ -405,7 +405,7 @@
             "density": 1.0
         },
         {
-            "id": "terracotta-editorial@92dae480faba",
+            "id": "terracotta-editorial@8b55c7c99ffc",
             "name": "terracotta-editorial",
             "file": "styles/terracotta-editorial.json",
             "sha256": "5fd958862ddd",

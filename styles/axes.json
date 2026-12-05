@@ -45,7 +45,7 @@
                 "surface": "#ffffff",
                 "text": "#111111",
                 "text-secondary": "#444444",
-                "text-muted": "#8a8a8a",
+                "text-muted": "#757575",
                 "border": "#111111",
                 "accent": "#d92b1f",
                 "accent-ink": "#ffffff"
@@ -70,7 +70,7 @@
                 "surface": "#ffffff",
                 "text": "#111111",
                 "text-secondary": "#333333",
-                "text-muted": "#777777",
+                "text-muted": "#757575",
                 "border": "#111111",
                 "accent": "#111111",
                 "accent-ink": "#ffffff"
@@ -98,7 +98,7 @@
                 "text-faint": "#a1a1aa",
                 "border": "#e4e4e7",
                 "border-strong": "#b86a04",
-                "accent": "#b86a04",
+                "accent": "#a96204",
                 "accent-strong": "#eab308",
                 "accent-ink": "#ffffff",
                 "surface-sunken": "#f4f4f5"
@@ -111,11 +111,11 @@
                 "surface-sunken": "#ece2cf",
                 "text": "#2c2a24",
                 "text-secondary": "#4b4436",
-                "text-muted": "#7d7462",
+                "text-muted": "#726a5a",
                 "text-faint": "#a89e8a",
                 "border": "#d9c9a8",
                 "border-strong": "#6e7a45",
-                "accent": "#6e7a45",
+                "accent": "#6a7542",
                 "accent-strong": "#b08d57",
                 "accent-ink": "#fbf6ea"
             }
@@ -143,7 +143,7 @@
                 "surface-sunken": "#efe0d5",
                 "text": "#2a1f1a",
                 "text-secondary": "#5a463c",
-                "text-muted": "#8a7466",
+                "text-muted": "#7b675b",
                 "text-faint": "#b09b8c",
                 "border": "#e2cfc2",
                 "border-strong": "#b4532a",
