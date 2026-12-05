@@ -16,6 +16,7 @@
 | `text.contrast`  | 텍스트 vs 배경/표면 WCAG 대비                |
 | `text.overflow`  | 캔버스 오른쪽 경계를 넘는 텍스트             |
 | `license.scope`  | blocked 자산 · license_ok=false              |
+| `image.layout_match` | 선화(line_art)를 풀블리드 배경에 깐 경우     |
 | `contract.present` / `.stale` | 계약 헤더 4칸과 룰셋 최신도     |
 
 사용::
@@ -248,6 +249,30 @@ def background_fill(root):
     return None
 
 
+def _is_full_bleed(hero_layout, layout):
+    """레이아웃이 풀블리드 배경 오버레이인가.
+
+    매니페스트 `layout.hero`가 `full-bleed-scrim`이거나, `layout.spatial`/
+    `layout.image`가 `full_bleed`면 풀블리드로 본다.
+    """
+    hero_layout = (hero_layout or "").strip()
+    if hero_layout == "full-bleed-scrim" or hero_layout.startswith("full-bleed"):
+        return True
+    for key in ("spatial", "image"):
+        value = (layout.get(key) or "").strip()
+        if value in ("full_bleed", "full-bleed", "full-bleed-overlay"):
+            return True
+    return False
+
+
+def _layout_mismatch_detail(hero_layout, artwork_type, allowed=None):
+    allowed = allowed or ["split-framed", "gallery-pedestal", "asymmetric-split"]
+    return (
+        f"{artwork_type} 이미지를 풀블리드 레이아웃('{hero_layout or 'full-bleed'}')에 배치했습니다. "
+        f"선화는 프레임·페디스털·분할({', '.join(allowed)})로 보내세요."
+    )
+
+
 def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
     ruleset = ruleset or json.loads(RULESET.read_text())
     lint_state = Lint(ruleset)
@@ -382,6 +407,19 @@ def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
         lint_state.add(
             "contract.stale",
             f"ruleset {contract['ruleset_version']} → 현재 {lint_state.version}",
+        )
+
+    # 9. 이미지 소재 ↔ 레이아웃 매칭 (image.layout_match)
+    # 선화(line_art)는 풀블리드 배경 위에 올리면 잉크가 흩어져 읽히지 않는다.
+    # 선화는 액자형(framed)·페디스털·비대칭 분할로만 보낸다. 사진은 어디든 좋다.
+    artwork_type = manifest.get("artwork_type")
+    layout = manifest.get("layout") or {}
+    hero_layout = layout.get("hero") or ""
+    if artwork_type == "line_art" and _is_full_bleed(hero_layout, layout):
+        lint_state.add(
+            "image.layout_match",
+            _layout_mismatch_detail(hero_layout, artwork_type),
+            severity=lint_state.param("image.layout_match", "severity", "fail"),
         )
 
     verdict = "pass"

@@ -543,6 +543,59 @@
         "split-framed": {
             "hero": "split-framed",
             "header": "rule"
+        },
+        "asymmetric-split-4-6": {
+            "hero": "asymmetric-split",
+            "archetype": "asymmetric-split",
+            "spatial": "split-4-6",
+            "header": "rule"
+        },
+        "gallery-pedestal": {
+            "hero": "gallery-pedestal",
+            "archetype": "gallery-pedestal",
+            "spatial": "pedestal",
+            "image": "framed",
+            "header": "rule"
+        },
+        "modular-bento": {
+            "hero": "modular-bento",
+            "archetype": "modular-bento",
+            "spatial": "bento-grid",
+            "features_layout": "magazine",
+            "image": "grid-cell",
+            "header": "rule"
+        }
+    },
+    "archetype": {
+        "full-bleed-scrim": {
+            "layout": "full-bleed-scrim",
+            "spatial": "full-bleed-overlay",
+            "image": "full_bleed",
+            "description": "풀블리드 배경 이미지 + 방향성 스크림 위 텍스트"
+        },
+        "asymmetric-split": {
+            "layout": "asymmetric-split-4-6",
+            "spatial": "split-4-6",
+            "image": "framed",
+            "description": "비대칭 4:6 분할 — 좁은 텍스트 기둥 + 큰 도판"
+        },
+        "gallery-pedestal": {
+            "layout": "gallery-pedestal",
+            "spatial": "pedestal",
+            "image": "pedestal",
+            "description": "넉넉한 여백 + 비대칭 고대비 초점 블록(페디스털)"
+        },
+        "modular-bento": {
+            "layout": "modular-bento",
+            "spatial": "bento-grid",
+            "image": "grid-cell",
+            "description": "비대칭 멀티셀 벤토 카드 그리드"
+        },
+        "editorial-overlap": {
+            "layout": "editorial-overlap",
+            "spatial": "overlap",
+            "image": "framed",
+            "description": "대형 도판 위에 표면 카드가 겹치는 편집 레이아웃"
         }
     },
     "ornament": {

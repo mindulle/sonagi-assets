@@ -31,6 +31,10 @@
             "severity": "fail"
         },
         {
+            "id": "image.layout_match",
+            "severity": "fail"
+        },
+        {
             "id": "contract.present",
             "severity": "fail"
         },
@@ -39,5 +43,5 @@
             "severity": "warn"
         }
     ],
-    "sha256": "63d0a7192e38"
+    "sha256": "a17bd3badf4e"
 }

@@ -199,6 +199,32 @@ def raster_tags(item):
     return {str(tag) for tag in (item.get("tags") or [])}
 
 
+def artwork_type_for(item):
+    """자산의 소재 타입(line_art|dense_photo)을 태그·annotation에서 읽는다.
+
+    우선순위: 태그 `artwork_type:*` > annotation JSON `artwork_type` > None.
+    카탈로그에는 `artwork_type` 키도 있을 수 있으므로 그것도 본다.
+    """
+    direct = item.get("artwork_type")
+    if direct in ("line_art", "dense_photo"):
+        return direct
+    for tag in raster_tags(item):
+        if tag.startswith("artwork_type:"):
+            value = tag.split(":", 1)[1]
+            if value in ("line_art", "dense_photo"):
+                return value
+    annotation = item.get("annotation")
+    if annotation:
+        try:
+            parsed = json.loads(annotation) if isinstance(annotation, str) else annotation
+            value = parsed.get("artwork_type") if isinstance(parsed, dict) else None
+        except (TypeError, ValueError):
+            value = None
+        if value in ("line_art", "dense_photo"):
+            return value
+    return None
+
+
 def raster_policy_for(item, policy="auto"):
     """이 래스터를 다크에서 반전할지(invert) 보존할지(preserve) 정한다.
 
@@ -355,6 +381,7 @@ class Renderer:
                 "scope": item.get("license_scope"),
                 "origin": origin,
                 "annotation": item.get("annotation"),
+                "artwork_type": artwork_type_for(item),
             }
         )
         return item
@@ -870,6 +897,167 @@ class Renderer:
         ]
         return f'<g id="hero">{"".join(parts)}</g>', hero_h
 
+    def hero_gallery_pedestal(self, block, W, y0):
+        """갤러리 페디스털 — 넉넉한 밝은 여백 + 비대칭으로 놓인 고대비 다크 초점 블록.
+
+        미술관 벽처럼 배경은 조용히 비우고, 도판은 오른쪽(58~72%)으로 밀어
+        '페디스털' 위에 올린다. 초점 블록은 배경과 WCAG 4:1 이상 대비하는 어두운
+        사각 면이라, 감사기가 `gallery-pedestal` 아키타입으로 식별한다.
+        """
+        c = self.colors
+        s = self.scale
+        hero_h = 620
+        m = 96
+        # 초점 블록(도판)은 오른쪽으로 비대칭 배치. 폭은 캔버스의 44%.
+        img_w = W * 0.44
+        img_x = W * 0.52
+        img_y = y0 + 60
+        img_h = 440
+        text_w = min(W * 0.38, 460)
+        size = 56 * s
+        title = self.wrap_title(self.case(block["title"]), size, text_w)
+        lines = title.count("\n") + 1
+        title_y = y0 + 196
+        body = self.wrap(self.case(block["body"]), 16 * s, text_w)
+        body_y = title_y + (lines - 1) * size * 1.12 + 44
+        bw, bh = 214, 54
+        by = body_y + (body.count("\n")) * 16 * s * 1.5 + 40
+        # 페디스털: 도판을 받치는 얇은 받침. 배경과 다른 톤의 넓은 면.
+        pedestal_y = img_y + img_h
+        parts = [
+            self.text(m, y0 + 120, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, tracking=3.4),
+            self.text(m, title_y, title, size, 700, family=self.f_display, leading=1.12),
+            self.text(m, body_y, body, 16 * s, 400, c["text-secondary"], leading=1.5),
+            f'<g id="cta">{self.card(m, by, bw, bh, c["accent"])}'
+            + self.text(m + 26, by + 35, self.case(block["cta"]), 15, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], m + bw - 44, by + 18, 18, c["accent-ink"])
+            + "</g>",
+            # 고대비 초점 블록: 도판 뒤의 어두운 매트. 배경과 4:1 이상 대비.
+            f'<rect id="pedestal-matt" x="{img_x - 28}" y="{img_y - 28}" width="{img_w + 56}" height="{img_h + 56}" fill="{c["text"]}"/>',
+            self.illustration(block["illustration"], img_x, img_y, img_w, img_h),
+            # 받침 선 — 매트 아래로 이어지는 가는 페디스털.
+            f'<rect x="{img_x}" y="{pedestal_y + 28}" width="{img_w}" height="6" fill="{c["accent"]}"/>',
+        ]
+        if block.get("note"):
+            parts.append(self.text(img_x, pedestal_y + 64, self.case(block["note"]), 11, 400, c["text-muted"], family=self.f_mono, tracking=1.2))
+        return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
+    def hero_modular_bento(self, block, W, y0):
+        """모듈러 벤토 — 비대칭 멀티셀 카드 그리드. 한 셀은 도판, 나머지는 정보.
+
+        2열 × 2행(불규칙 높이) 그리드로 캔버스를 분할한다. 히어로 안에 60px 이상
+        사각 셀이 4개 이상 생기므로 감사기가 `modular-bento`로 식별한다.
+        """
+        c = self.colors
+        s = self.scale
+        m = 56
+        gap = 20
+        hero_h = 640
+        total_w = W - 2 * m
+        col_l = total_w * 0.56
+        col_r = total_w - col_l - gap
+        x_l = m
+        x_r = m + col_l + gap
+        row_top = y0 + 20
+        row_top_h = 360
+        row_bot_y = row_top + row_top_h + gap
+        row_bot_h = hero_h - row_top_h - gap - 20
+        size = 52 * s
+        # 큰 셀: 제목 + 도판(텍스트 카드)
+        title = self.wrap_title(self.case(block["title"]), size, col_l - 72)
+        lines = title.count("\n") + 1
+        body = self.wrap(self.case(block["body"]), 15 * s, col_l - 72)
+        cell_style = f'rx="{self.radius}" stroke="{c["border"]}" stroke-width="{self.border_w}"'
+        bot_left_w = col_l * 0.46
+        parts = [
+            # 셀1: 큰 텍스트 카드(좌상, 56%×360)
+            f'<rect id="bento-cell-1" x="{x_l}" y="{row_top}" width="{col_l}" height="{row_top_h}" fill="{c["background"]}" {cell_style}/>',
+            self.text(x_l + 32, row_top + 52, self.case(block["eyebrow"]), 11, 600, c["accent"], family=self.f_mono, tracking=3),
+            self.text(x_l + 32, row_top + 52 + size, title, size, 700, family=self.f_display, leading=1.1),
+            self.text(
+                x_l + 32,
+                row_top + 52 + size + (lines - 1) * size * 1.1 + 40,
+                body,
+                15 * s,
+                400,
+                c["text-secondary"],
+                leading=1.5,
+            ),
+            f'<g id="cta">{self.card(x_l + 32, row_top + row_top_h - 82, 200, 50, c["accent"])}'
+            + self.text(x_l + 32 + 24, row_top + row_top_h - 52, self.case(block["cta"]), 14, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], x_l + 32 + 200 - 40, row_top + row_top_h - 66, 18, c["accent-ink"])
+            + "</g>",
+            # 셀2: 도판 카드(우상, 44%×360)
+            f'<rect id="bento-cell-2" x="{x_r}" y="{row_top}" width="{col_r}" height="{row_top_h}" fill="{c["surface"]}" {cell_style}/>',
+            self.illustration(block["illustration"], x_r + 16, row_top + 16, col_r - 32, row_top_h - 32),
+            # 셀3: 메타 카드(좌하) — 얇은 강조 바
+            f'<rect id="bento-cell-3" x="{x_l}" y="{row_bot_y}" width="{bot_left_w}" height="{row_bot_h}" fill="{c["surface"]}" {cell_style}/>',
+            f'<rect x="{x_l}" y="{row_bot_y}" width="{self.border_w * 2}" height="{row_bot_h}" fill="{c["accent"]}"/>',
+            self.text(
+                x_l + 24,
+                row_bot_y + 44,
+                self.case(block.get("note") or block.get("eyebrow") or ""),
+                12,
+                600,
+                c["text-secondary"],
+                family=self.f_mono,
+                tracking=1.2,
+            ),
+            # 셀4: 지표 카드(우하)
+            f'<rect id="bento-cell-4" x="{x_l + bot_left_w + gap}" y="{row_bot_y}" '
+            f'width="{col_r + col_l * 0.54 - gap}" height="{row_bot_h}" fill="{c["background"]}" {cell_style}/>',
+            self.text(
+                x_l + bot_left_w + gap + 24,
+                row_bot_y + row_bot_h / 2 + 8,
+                self.case(block["body"]),
+                13,
+                400,
+                c["text-muted"],
+                leading=1.4,
+            ),
+        ]
+        return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
+    def hero_asymmetric_split(self, block, W, y0):
+        """비대칭 4:6 분할 — 텍스트 40% / 도판 60%. 50:50 split과 구분되는 구조.
+
+        `hero_split_framed`(58:42 텍스트 우세)의 반대다. 도판이 더 크고, 텍스트
+        기둥은 왼쪽 40%에 좁게 선다. 이미지 중심 편집 레이아웃의 기본형.
+        """
+        c = self.colors
+        s = self.scale
+        m = 56
+        gap = 48
+        hero_h = 560
+        total = W - 2 * m
+        text_w = total * 0.40
+        img_w = total - text_w - gap
+        img_x = m + text_w + gap
+        img_y = y0 + 12
+        img_h = hero_h - 24
+        size = 58 * s
+        title = self.wrap_title(self.case(block["title"]), size, text_w)
+        lines = title.count("\n") + 1
+        title_y = y0 + 128
+        body = self.wrap(self.case(block["body"]), 16 * s, text_w)
+        body_lines = body.count("\n") + 1
+        body_y = title_y + (lines - 1) * size * 1.12 + 44
+        bw, bh = 204, 54
+        by = body_y + (body_lines - 1) * 16 * s * 1.5 + 42
+        parts = [
+            self.text(m, y0 + 48, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, tracking=3),
+            self.text(m, title_y, title, size, 700, family=self.f_display, leading=1.12),
+            self.text(m, body_y, body, 16 * s, 400, c["text-secondary"], leading=1.5),
+            f'<g id="cta">{self.card(m, by, bw, bh, c["accent"])}'
+            + self.text(m + 26, by + 35, self.case(block["cta"]), 15, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], m + bw - 44, by + 18, 18, c["accent-ink"])
+            + "</g>",
+            self.illustration(block["illustration"], img_x, img_y, img_w, img_h),
+        ]
+        if block.get("note"):
+            parts.append(self.text(m, by + bh + 26, self.case(block["note"]), 11, 400, c["text-muted"], family=self.f_mono, tracking=1.2))
+        return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
     def hero(self, block, W, y0):
         c = self.colors
         s = self.scale
@@ -883,6 +1071,12 @@ class Renderer:
             return self.hero_editorial_overlap(block, W, y0)
         if self.hero_layout == "split-framed":
             return self.hero_split_framed(block, W, y0)
+        if self.hero_layout == "gallery-pedestal":
+            return self.hero_gallery_pedestal(block, W, y0)
+        if self.hero_layout == "modular-bento":
+            return self.hero_modular_bento(block, W, y0)
+        if self.hero_layout == "asymmetric-split":
+            return self.hero_asymmetric_split(block, W, y0)
         if self.hero_layout == "asymmetric":
             return self.hero_asymmetric(block, W, y0)
         if self.hero_layout == "poster":
@@ -1632,6 +1826,12 @@ def main():
     ap.add_argument("--style", default=None, help="styles/*.json")
     ap.add_argument("--layout", default=None, help="styles/axes.json의 layout 축 이름 (스타일 덮어쓰기)")
     ap.add_argument(
+        "--artwork-type",
+        default=None,
+        choices=("line_art", "dense_photo"),
+        help="소재를 강제한다(레시피/자산 메타보다 우선). 없으면 자산 태그·annotation을 따른다",
+    )
+    ap.add_argument(
         "--palette-override",
         default=None,
         help='색상 오버라이드 JSON (다크 변환 뒤 적용, 예: {"accent": "#b86a04"})',
@@ -1726,6 +1926,11 @@ def main():
     r.raster_dir = args.raster_dir
     r.raster_policy = "preserve" if args.no_invert_raster else args.raster_policy
     r.raster_soft_contrast = args.raster_soft_contrast
+    # 소재 타입: CLI > 레시피 최상위 필드 > 자산 태그/annotation.
+    # 렌더가 끝난 뒤 r.used에 강제값을 덮어쓴다(렌더 중에는 자산을 모으기만 한다).
+    forced_artwork = args.artwork_type or recipe.get("artwork_type")
+    if forced_artwork and forced_artwork not in ("line_art", "dense_photo"):
+        raise SystemExit(f"--artwork-type은 line_art|dense_photo 중 하나여야 합니다: {forced_artwork}")
     r.out_dir = Path(args.out)
     r.bp = args.breakpoint
     r.M = 56 if args.breakpoint == "desktop" else (32 if args.breakpoint == "tablet" else 20)
@@ -1755,6 +1960,18 @@ def main():
         svg, adv = r.render_block(kind, block, W, top)
         body.append(svg)
         y = top + adv
+
+    # 소재 타입: CLI > 레시피 최상위 필드가 자산 태그/annotation보다 우선한다.
+    forced_artwork = args.artwork_type or recipe.get("artwork_type")
+    if forced_artwork:
+        if forced_artwork not in ("line_art", "dense_photo"):
+            raise SystemExit(f"--artwork-type은 line_art|dense_photo 중 하나여야 합니다: {forced_artwork}")
+        for used in r.used:
+            used["artwork_type"] = forced_artwork
+    else:
+        for used in r.used:
+            if not used.get("artwork_type"):
+                used["artwork_type"] = None
 
     if auto_height:
         H = int(y + 110)
@@ -1794,6 +2011,15 @@ def main():
         "seed": recipe.get("seed"),
         "theme": theme,
         "dark": dark,
+        "layout": {
+            "hero": r.hero_layout,
+            "features": r.features_layout,
+            "archetype": style.get("archetype"),
+            "spatial": style.get("spatial"),
+            "image": style.get("image"),
+        },
+        "artwork_type": args.artwork_type or (r.used[0]["artwork_type"] if r.used else None),
+        "artwork_types": sorted({a["artwork_type"] for a in r.used if a.get("artwork_type")}),
         "canvas": {"width": W, "height": H},
         "embed_max_width": args.embed_max_width,
         "raster_mode": r.raster_mode,

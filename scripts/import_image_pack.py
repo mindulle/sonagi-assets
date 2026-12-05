@@ -3,7 +3,14 @@
 
 - 라이브러리 규칙(`<UUID>.info/<file>`)에 복사하고 items 행 생성
 - 360px JPEG 썸네일 생성(Pillow 필요)
-- 태그: kind/topic/style/palette/set/license/scope
+- 태그: kind/topic/style/palette/set/license/scope + `artwork_type:*`
+- 소재 분류: `artwork_classifier.py`가 선화(line_art)와 사진(dense_photo)을
+  픽셀 통계로 가른다. `--artwork-type`을 주면 분류기를 건너뛴다.
+
+`artwork_type`은 두 곳에 남는다.
+
+1. 태그 `artwork_type:line_art` / `artwork_type:dense_photo`
+2. `annotation` JSON의 `artwork_type` + `material`(분류 근거)
 
 사용::
 
@@ -22,10 +29,12 @@ import sqlite3
 import uuid
 from pathlib import Path
 
+from artwork_classifier import VALID_TYPES, classify_artwork_type_detail
 from PIL import Image
 
 EXTS = (".jpg", ".jpeg", ".png")
 THUMB = 360
+ARTWORK_PREFIX = "artwork_type:"
 
 
 def load_meta(path):
@@ -37,17 +46,91 @@ def load_meta(path):
     return data
 
 
-def build_annotation(stem, args, per_file):
-    if args.origin != "generated":
-        return None
+def resolve_material(image_path, forced=None, meta_entry=None):
+    """이미지의 소재 태그(artwork_type)와 근거를 돌려준다.
+
+    우선순위: meta의 `artwork_type` > `--artwork-type` > 분류기.
+    """
+    meta_entry = meta_entry or {}
+    chosen = meta_entry.get("artwork_type") or forced
+    if chosen:
+        if chosen not in VALID_TYPES:
+            raise SystemExit(f"artwork_type은 {'/'.join(VALID_TYPES)} 중 하나여야 합니다: {chosen}")
+        source = "meta" if meta_entry.get("artwork_type") else "override"
+        return {"artwork_type": chosen, "source": source, "detail": None}
+    detail = classify_artwork_type_detail(image_path)
+    return {"artwork_type": detail["artwork_type"], "source": "classifier", "detail": detail}
+
+
+def resolve_material_for_file(stem, image_path, args, per_file):
+    """meta > CLI 순서로 강제값을 찾고, 없으면 분류기로 판정한다."""
     entry = per_file.get(stem) or {}
-    generator = {
-        "model": entry.get("model") or args.model,
-        "prompt": entry.get("prompt") or args.prompt,
-        "seed": entry.get("seed") or args.seed,
-        "generated_at": entry.get("generated_at") or args.generated_at or datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+    material = resolve_material(image_path, args.artwork_type, meta_entry=entry)
+    if material["source"] == "override":
+        material["source"] = "cli"
+    return material
+
+
+def build_annotation(stem, args, per_file, material=None):
+    """items.annotation JSON — 생성 메타데이터와 소재 태그를 함께 남긴다.
+
+    `origin:generated`가 아니어도 artwork_type은 항상 기록한다. 그래야
+    레이아웃 매칭(린트)이 소재를 근거로 판정할 수 있다.
+    """
+    entry = per_file.get(stem) or {}
+    payload = {}
+    if args.origin == "generated":
+        payload["generator"] = {
+            "model": entry.get("model") or args.model,
+            "prompt": entry.get("prompt") or args.prompt,
+            "seed": entry.get("seed") or args.seed,
+            "generated_at": entry.get("generated_at") or args.generated_at or datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+        }
+    if material:
+        payload["artwork_type"] = material["artwork_type"]
+        payload["artwork_type_source"] = material["source"]
+        if material.get("detail"):
+            detail = material["detail"]
+            payload["material"] = {
+                "dense_score": detail["dense_score"],
+                "signals": detail["signals"],
+                "metrics": detail["metrics"],
+            }
+    return json.dumps(payload, ensure_ascii=False) if payload else None
+
+
+def artwork_tag(material):
+    return f"{ARTWORK_PREFIX}{material['artwork_type']}"
+
+
+def material_tags_for(path, args, material):
+    """items.tags 배열 — 기존 태그에 `artwork_type:*`를 더한다."""
+    origin_tags = []
+    base_scope = ["scope:bundle"]
+    if args.origin:
+        origin_tags = [f"origin:{args.origin}"]
+        if args.origin == "generated":
+            # 생성물은 재배포 금지(output)다. bundle 태그가 함께 붙으면
+            # 카탈로그가 알파벳 순으로 scope:bundle을 먼저 집어 잘못 승격된다.
+            origin_tags.append("scope:output")
+            base_scope = []
+    tags = {
+        "category:ui-component",
+        "topic:illustration",
+        "kind:illustration",
+        f"style:{args.style}",
+        f"palette:{args.palette}",
+        f"set:{args.pack}",
+        f"license:{args.license}",
+        "license_src:provider",
+        f"license_provider:{args.provider}",
+        f"license_url:{args.url}",
+        artwork_tag(material),
+        *base_scope,
+        "src:asset-pack",
+        *origin_tags,
     }
-    return json.dumps({"generator": generator}, ensure_ascii=False)
+    return sorted(tags)
 
 
 def main():
@@ -68,6 +151,12 @@ def main():
     ap.add_argument("--seed", default=None, help="생성 시드/요청 ID")
     ap.add_argument("--generated-at", default=None, help="생성 시각(ISO). 없으면 현재 시각")
     ap.add_argument("--meta-json", default=None, help='파일별 생성 메타데이터 JSON ({"이름": {...}})')
+    ap.add_argument(
+        "--artwork-type",
+        default=None,
+        choices=VALID_TYPES,
+        help="소재를 강제한다(line_art|dense_photo). 없으면 픽셀 통계로 분류한다",
+    )
     ap.add_argument("--refresh-meta", action="store_true", help="이미 등록된 자산의 생성 메타데이터만 갱신")
     args = ap.parse_args()
 
@@ -105,9 +194,14 @@ def main():
         for path in files:
             if path.stem not in existing:
                 continue
+            material = resolve_material_for_file(path.stem, path, args, per_file)
             conn.execute(
-                "update items set annotation=? where name=?",
-                (build_annotation(path.stem, args, per_file), path.stem),
+                "update items set annotation=?, tags=? where name=?",
+                (
+                    build_annotation(path.stem, args, per_file, material),
+                    json.dumps(material_tags_for(path, args, material), ensure_ascii=False),
+                    path.stem,
+                ),
             )
             updated += 1
         conn.commit()
@@ -115,6 +209,7 @@ def main():
         print(json.dumps({"updated": updated, "backup": backup}, ensure_ascii=False))
         return 0
     created = 0
+    materials = {}
     for path in todo:
         item_id = str(uuid.uuid4()).upper()
         dest_dir = images / f"{item_id}.info"
@@ -131,33 +226,10 @@ def main():
         except Exception:
             thumb_path = ""
 
-        origin_tags = []
-        base_scope = ["scope:bundle"]
-        if args.origin:
-            origin_tags = [f"origin:{args.origin}"]
-            if args.origin == "generated":
-                # 생성물은 재배포 금지(output)다. bundle 태그가 함께 붙으면
-                # 카탈로그가 알파벳 순으로 scope:bundle을 먼저 집어 잘못 승격된다.
-                origin_tags.append("scope:output")
-                base_scope = []
-        tags = sorted(
-            {
-                "category:ui-component",
-                "topic:illustration",
-                "kind:illustration",
-                f"style:{args.style}",
-                f"palette:{args.palette}",
-                f"set:{args.pack}",
-                f"license:{args.license}",
-                "license_src:provider",
-                f"license_provider:{args.provider}",
-                f"license_url:{args.url}",
-                *base_scope,
-                "src:asset-pack",
-                *origin_tags,
-            }
-        )
-        annotation = build_annotation(path.stem, args, per_file)
+        material = resolve_material_for_file(path.stem, dest, args, per_file)
+        materials[path.stem] = material
+        tags = material_tags_for(path, args, material)
+        annotation = build_annotation(path.stem, args, per_file, material)
         conn.execute(
             "insert into items (id, name, ext, tags, annotation, url, thumbnail_path, original_path, created_at) values (?,?,?,?,?,?,?,?,?)",
             (
@@ -175,7 +247,12 @@ def main():
         created += 1
     conn.commit()
     conn.close()
-    print(json.dumps({"created": created, "backup": backup}, ensure_ascii=False))
+    summary = {
+        "created": created,
+        "backup": backup,
+        "artwork_types": {stem: material["artwork_type"] for stem, material in sorted(materials.items())},
+    }
+    print(json.dumps(summary, ensure_ascii=False))
     return 0
 
 
