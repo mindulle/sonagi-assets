@@ -8,10 +8,18 @@ k3s는 2026-10-31에 비활성화되었다. 현재 배포 기준은 **devops 단
 | 경로 | 역할 |
 | --- | --- |
 | `/opt/sonagi-assets/docker-compose.yml` | compose 정의 (이 저장소의 `docker-compose.yml`) |
-| `/srv/sonagi-assets/library` | 7.1GB 갤러리 라이브러리 → 컨테이너 `/app/data` |
-| `/srv/sonagi-assets/asset_hub.db` | SQLite DB → 컨테이너 `/app/asset_hub.db` |
+| `/srv/sonagi-assets/library` | 7.2GB 갤러리 라이브러리 → 컨테이너 `/app/data` |
+| `/srv/sonagi-assets/asset_hub.db` | SQLite DB(material `items` + reference `works`/`excerpts`…) → 컨테이너 `/app/asset_hub.db` |
+| `/srv/sonagi-assets/catalog` | `font-allowlist.json` 등 카탈로그 → 컨테이너 `/app/catalog` (읽기 전용) |
+| `/srv/sonagi-assets/references` | Reference 커버·교안 480px 썸네일(2026-12 기준 297MB) → 컨테이너 같은 경로 |
 
-경로는 `ASSETS_LIBRARY_DIR`, `ASSETS_DB_FILE` 환경변수로 바꿀 수 있다.
+경로는 `ASSETS_LIBRARY_DIR`, `ASSETS_DB_FILE`, `ASSETS_CATALOG_DIR`, `ASSETS_REFERENCES_DIR`
+환경변수로 바꿀 수 있다. `ASSETS_REFERENCES_DIR`는 컨테이너 안에서도 같은 경로
+(`/srv/sonagi-assets/references`)로 건다. 앱은 `reference_hub.REFERENCES_DIR`
+기본값(`/srv/sonagi-assets/references`)을 쓰므로 마운트 경로를 바꾸면 컨테이너 안
+`REFERENCES_DIR` 환경변수도 함께 맞춰야 한다.
+
+현재 운영 이미지는 `ghcr.io/mindulle/sonagi-assets:1.83.0`(`ASSET_IMAGE_TAG=1.83.0`)이다.
 
 ## 인증 시크릿
 
@@ -35,11 +43,14 @@ ASSETS_API_KEY=<충분히 긴 무작위 비밀값>
 ## 최초 준비
 
 ```bash
-sudo mkdir -p /srv/sonagi-assets /opt/sonagi-assets
+sudo mkdir -p /srv/sonagi-assets /srv/sonagi-assets/references /srv/sonagi-assets/catalog /opt/sonagi-assets
 sudo install -m 644 docker-compose.yml /opt/sonagi-assets/docker-compose.yml
 
 # asset_hub.db 는 file bind mount 다. 파일이 없으면 docker 가 디렉터리를 만들어 앱이 죽는다.
 sudo test -f /srv/sonagi-assets/asset_hub.db || echo "asset_hub.db 를 먼저 배치하세요"
+
+# Reference 썸네일·카탈로그 디렉터리는 비어 있어도 된다(없으면 docker 가 root 소유로 만든다).
+sudo test -d /srv/sonagi-assets/references || echo "references 디렉터리를 먼저 만드세요"
 ```
 
 ## 릴리즈와 배포
@@ -67,7 +78,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:34920/   # 200
 버전을 고정하려면 `ASSET_IMAGE_TAG`를 준다(롤백에도 같은 방법을 쓴다).
 
 ```bash
-sudo ASSET_IMAGE_TAG=1.69.0 docker compose up -d
+sudo ASSET_IMAGE_TAG=1.83.0 docker compose up -d
 ```
 
 ## 수집 잡 (구 CronJob 대체)
@@ -106,23 +117,36 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:34920/
 
 ## Reference Hub 볼륨 및 썸네일 백업 (ASSET-26)
 
+`docker-compose.yml`의 `web` 서비스는 `ASSETS_REFERENCES_DIR`(기본
+`/srv/sonagi-assets/references`)를 컨테이너 안 같은 경로에 건다. 이 디렉터리에
+Reference 커버와 Class101 교안의 페이지 썸네일(480px)이 쌓인다. `items` material
+라이브러리(`/app/data`)와는 다른 경로라 납품 파이프라인이 섞이지 않는다.
+
 | 경로 / 변수 | 역할 |
 | --- | --- |
-| `REFERENCES_DIR` (기본 `/srv/sonagi-assets/references`) | Reference 커버·교안 480px 썸네일 저장 경로 (`/app/references` 마운트 권장) |
+| `ASSETS_REFERENCES_DIR` (호스트 기본 `/srv/sonagi-assets/references`) | Reference 커버·교안 480px 썸네일 저장 경로 |
+| `REFERENCES_DIR` (컨테이너 기본 `/srv/sonagi-assets/references`) | 앱이 실제로 읽는 경로. 위 마운트와 일치해야 한다 |
 | `/api/ref/image/*` | 인증 세션 쿠키 또는 `?token=`으로 서빙 |
 
 ### 스키마 마이그레이션 및 격리 검증 (호스트 실행)
 
 ```bash
-# 1. 운영 DB 백업
+# 1. 운영 DB 백업 (material·reference 테이블이 한 파일에 있다)
 cp /srv/sonagi-assets/asset_hub.db /srv/sonagi-assets/asset_hub.db.bak.$(date +%Y%m%d-%H%M)
 
-# 2. 멱등 스키마 마이그레이션 (items 테이블 무변경)
+# 2. 멱등 스키마 마이그레이션 (items 테이블 무변경, works/excerpts/studies/… 생성)
 python3 scripts/migrate_reference_schema.py --db /srv/sonagi-assets/asset_hub.db
 
-# 3. 납품 격리 가드 확인
+# 3. material 태그 정규화 (items.tags JSON → tags/item_tags, 멱등)
+python3 scripts/normalize_material_tags.py --db /srv/sonagi-assets/asset_hub.db
+
+# 4. 납품 격리 가드 확인 (CI와 같은 명령)
 python3 scripts/check_reference_isolation.py
 ```
+
+`migrate_reference_schema.py`는 `items` 스키마가 바뀌지 않았는지와
+`PRAGMA integrity_check`를 출력하고, 둘 중 하나라도 어긋나면 exit 1로 멈춘다.
+대량 색인 전에는 반드시 4번(격리 가드)을 먼저 통과시킨다.
 
 ### 썸네일 백업
 

@@ -1,4 +1,4 @@
-# 현재 상태 (2026-11-23)
+# 현재 상태 (2026-12-05)
 
 자산 라이브러리 → 결정론 렌더 → 납품 번들까지 한 줄로 이어진 상태.
 이 문서는 "무엇이 되고, 무엇이 안 되는가"만 적는다. 사용법은 `PIPELINE.md`,
@@ -244,15 +244,25 @@ python3 scripts/bundle_delivery.py --src dist --out delivery/<name> --name "<제
 | `scripts/license_policy.py`                                    | 라이선스 → scope 단일 출처                    |
 | `CONTENT_FORMAT.md` · `PIPELINE.md`                            | 규격·계약                                     |
 | `docs/FIGMA_ROUNDTRIP.md`                                      | Figma 재임포트 검증                           |
+| `docs/REFERENCES.md`                                           | Reference Hub 설계(2스키마·FTS5·권리·API)     |
+| `docs/HANDOFF_REFERENCES.md`                                   | ASSET-16~26 실행 브리프(에이전트 핸드오프)    |
 | `docs/IDENTITY_DELIVERY.md`                                    | 로고·브랜딩 납품 규격(락업·규격·법적 게이트)  |
 | `content/*.md`                                                 | 실제 콘텐츠 예시 5종                          |
 | `styles/axes.json` · `styles/ornaments.json` · `styles/*.json` | 축 정의 + 장식 템플릿(2D·패턴) + 스킨 27종    |
 | `tokens/`                                                      | 프리미티브·시맨틱·Figma 변수                  |
 
-## 8. Reference Hub 계층 (ASSET-16 ~ ASSET-26)
+## 15. Reference Hub 계층 (ASSET-16 ~ ASSET-26)
+
+Reference Hub는 별도 `ref.sonagi.space` 앱이 아니라 **이 앱 안의 두 번째 스키마**다.
+단일 UI(`https://assets.sonagi.space`)의 `Materials | References` 탭에서 함께 본다.
+정본은 `docs/REFERENCES.md`, 실행 순서는 `docs/HANDOFF_REFERENCES.md`다.
 
 - **인증(ASSET-16)**: `ASSETS_API_KEY` 기반 세션 쿠키(`/login`, `/logout`), `X-Api-Key`, 제한적 `?token=` 경로(`/api/image/*`, `/api/ref/image/*`, `/canvas-stream`).
 - **스키마(ASSET-17)**: `works`, `excerpts`, `studies`, `study_excerpts`, `diagrams`, `ref_tags`, `ref_doc`, `ref_fts`(FTS5 trigram). 기존 `items` 테이블과 완전 분리.
 - **검색(ASSET-18)**: 3자 이상 `ref_fts` trigram 검색, 2자 이하 `LIKE` 폴백, `internal-only` 기본 필터링 지원 (`GET /api/ref/search`).
 - **격리 가드(ASSET-25)**: `scripts/check_reference_isolation.py`가 렌더/export/라이선스/번들 경로에서 Reference 테이블·모듈 참조를 CI에서 차단.
 - **UI·해설·수집(ASSET-19~24)**: `Materials | References` 탭 UI, 화이트리스트 마크다운/SVG 도해, Class101·명화·Discord/n8n(`POST /api/ref/ingest`)·Karakeep 이관 스크립트 구비 (대량 색인·이관은 호스트에서 실행).
+
+현재 운영 데이터(2026-12-05, devops `asset_hub.db`): material `items` 14,938건 ·
+reference `works` 1건(Class101 강의 1개) · `excerpts` 6,144개(교안 페이지) ·
+`ref_tags` 6,145개. 썸네일은 `/srv/sonagi-assets/references`에 297MB.

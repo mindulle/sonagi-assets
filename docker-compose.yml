@@ -16,6 +16,8 @@ services:
       - ${ASSETS_LIBRARY_DIR:-/srv/sonagi-assets/library}:/app/data
       - ${ASSETS_DB_FILE:-/srv/sonagi-assets/asset_hub.db}:/app/asset_hub.db
       - ${ASSETS_CATALOG_DIR:-/srv/sonagi-assets/catalog}:/app/catalog:ro
+      # Reference 커버·교안 썸네일. 컨테이너 안 기본값(REFERENCES_DIR)과 같은 경로로 건다.
+      - ${ASSETS_REFERENCES_DIR:-/srv/sonagi-assets/references}:/srv/sonagi-assets/references
 
   # 기존 k8s CronJob(schedule 0 0 * * *) 대체. 필요할 때만:
   #   docker compose --profile jobs run --rm harvest
