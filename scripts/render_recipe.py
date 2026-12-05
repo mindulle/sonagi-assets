@@ -350,6 +350,9 @@ class Renderer:
         self.raster_policy = "auto"
         # 보존 래스터에 적용할 부드러운 대비/스크림 안전 패스(0=끔)
         self.raster_soft_contrast = 0.0
+        # 벤토 하단 셀이 형제 블록(stats/features/quote/header)에서 슬롯 내용을
+        # 읽는다. 같은 eyebrow/부제를 반복하지 않기 위한 구조화 소스.
+        self.recipe = {}
 
     def case(self, text):
         return text.upper() if self.upper else text
@@ -719,24 +722,31 @@ class Renderer:
         r, g, b = (int(raw[i : i + 2], 16) for i in (0, 2, 4))
         return f"rgba({r},{g},{b},{max(0.0, min(1.0, alpha)):.3f})"
 
-    def _gradient_def(self, ident, color, direction="bottom"):
-        """direction 방향으로 투명→불투명으로 짙어지는 선형 그라디언트."""
+    #: 하단 스크림 — 이미지 위 텍스트 블록을 받치는 기본 페이드.
+    SCRIM_BOTTOM_STOPS = ((0.0, 0.0), (0.45, 0.12), (0.72, 0.58), (1.0, 0.94))
+    #: 상단 스크림 — eyebrow·헤드라인이 놓이는 영역을 실제로 덮는다. 하단 페이드만
+    #: 있으면 밝은 사진 상단에서 라이트/악센트 eyebrow가 사라진다(2단계 파일럿 결함).
+    #: 사각형 위쪽(offset 0)을 짙게 두고 아래로 갈수록 투명해진다. 라이트 팔레트
+    #: 악센트(#9e5a03)도 검은 사진 픽셀 위에서 4.5:1을 넘도록 평탄 구간을 0.96로 둔다.
+    SCRIM_TOP_STOPS = ((0.0, 0.96), (0.55, 0.96), (0.78, 0.42), (0.92, 0.10), (1.0, 0.0))
+
+    def _gradient_def(self, ident, color, direction="bottom", stops=None):
+        """direction 방향으로 짙어지는 선형 그라디언트. `stops`는 (offset, alpha).
+
+        `offset`은 스크림 사각형의 위→아래 기준이다. `top`은 위쪽(offset 0)이
+        가장 짙고 아래로 갈수록 투명해지는 상단 스크림이다.
+        """
         if direction == "bottom":
             coords = 'x1="0" y1="0" x2="0" y2="1"'
         elif direction == "top":
-            coords = 'x1="0" y1="1" x2="0" y2="0"'
+            coords = 'x1="0" y1="0" x2="0" y2="1"'
         elif direction == "right":
             coords = 'x1="0" y1="0" x2="1" y2="0"'
         else:
             coords = 'x1="1" y1="0" x2="0" y2="0"'
-        return (
-            f'<defs><linearGradient id="{ident}" {coords}>'
-            f'<stop offset="0" stop-color="{self._rgba(color, 0.0)}"/>'
-            f'<stop offset="0.45" stop-color="{self._rgba(color, 0.12)}"/>'
-            f'<stop offset="0.72" stop-color="{self._rgba(color, 0.58)}"/>'
-            f'<stop offset="1" stop-color="{self._rgba(color, 0.94)}"/>'
-            "</linearGradient></defs>"
-        )
+        stops = stops or self.SCRIM_BOTTOM_STOPS
+        inner = "".join(f'<stop offset="{offset}" stop-color="{self._rgba(color, alpha)}"/>' for offset, alpha in stops)
+        return f'<defs><linearGradient id="{ident}" {coords}>{inner}</linearGradient></defs>'
 
     def hero_center(self, block, W, y0):
         """중앙 정렬 히어로 + 도판. 예전 center 분기는 도판을 조용히 버렸다."""
@@ -774,39 +784,94 @@ class Renderer:
         return f'<g id="hero">{"".join(parts)}</g>', bottom - y0
 
     def hero_full_bleed_scrim(self, block, W, y0):
-        """풀블리드 배경 이미지 + 방향성 스크림 + 하단 타이포/CTA."""
+        """풀블리드 배경 이미지 + 방향성 스크림 + 하단 타이포/CTA.
+
+        헤드라인이 한 줄이든 여러 줄이든 겹치지 않도록 **실제 줄 수**로 세로
+        상자를 계산한다. 예전에는 `title_baseline`을 첫 줄 baseline으로 쓰면서
+        줄 수만큼 위로 밀어, 두 줄 한국어 헤드라인의 둘째 줄이 부제와 겹쳤다
+        (2단계 파일럿 `full-bleed-scrim` 결함). 이제는 하단 CTA에서 위로
+        쌓아 올려 제목/부제/CTA 사이 간격을 고정하고, 내용이 640px를 넘으면
+        히어로가 그만큼 자란다.
+        """
         c = self.colors
         s = self.scale
         m = 56
-        hero_h = 640
         size = 68 * s
+        title_lead = 1.12
+        body_size = 18 * s
+        body_lead = 1.55
         text_max = min(W - 2 * m, 820)
         title = self.wrap_title(self.case(block["title"]), size, text_max)
         lines = title.count("\n") + 1
-        body = self.wrap(self.case(block["body"]), 18 * s, text_max)
+        body = self.wrap(self.case(block["body"]), body_size, text_max)
         body_lines = body.count("\n") + 1
         bw, bh = 232, 58
-        # 아래에서 위로 계산해 텍스트 블록을 하단에 붙인다.
-        by = y0 + hero_h - 96 - bh
-        body_y = by - (body_lines - 1) * 18 * s * 1.55 - 28
-        title_baseline = body_y - 34
-        title_top = title_baseline - (lines - 1) * size * 1.12 - size * 0.8
-        grad = f"scrim-grad-{self._clip_seq}"
+        bottom_pad = 96
+        gap_cta_body = 36
+        gap_body_title = 40
+        gap_eyebrow = 26
+        min_top_pad = 64
+
+        def layout(hero_h):
+            by = y0 + hero_h - bottom_pad - bh
+            body_last = by - gap_cta_body - body_size * 0.24
+            body_first = body_last - (body_lines - 1) * body_size * body_lead
+            body_top = body_first - body_size * 0.8
+            title_last = body_top - gap_body_title
+            title_first = title_last - (lines - 1) * size * title_lead
+            title_top = title_first - size * 0.8
+            eyebrow = title_top - gap_eyebrow
+            return {
+                "by": by,
+                "body_first": body_first,
+                "body_top": body_top,
+                "title_first": title_first,
+                "title_top": title_top,
+                "title_bottom": title_last + size * 0.24,
+                "eyebrow": eyebrow,
+            }
+
+        hero_h = 640
+        pos = layout(hero_h)
+        # 상단 여백이 모자라면 히어로를 그만큼 키운다(하단 기준 앵커 유지).
+        deficit = (y0 + min_top_pad) - pos["eyebrow"]
+        if deficit > 0:
+            hero_h += int(deficit) + 1
+            pos = layout(hero_h)
+
+        # 상단 스크림: eyebrow + 헤드라인 상자를 실제로 덮는다. 하단 페이드만
+        # 있으면 밝은 사진 상단에서 라이트/악센트 eyebrow가 사라진다.
+        top_h = max(140, min(hero_h * 0.72, pos["title_bottom"] + 32 - y0))
+        top_grad = f"scrim-top-{self._clip_seq}"
+        bot_grad = f"scrim-grad-{self._clip_seq}"
         self._clip_seq += 1
         parts = [
-            self._gradient_def(grad, c["background"], "bottom"),
+            self._gradient_def(top_grad, c["background"], "top", stops=self.SCRIM_TOP_STOPS),
+            self._gradient_def(bot_grad, c["background"], "bottom", stops=self.SCRIM_BOTTOM_STOPS),
             self.illustration_bare(block["illustration"], 0, y0, W, hero_h),
-            f'<rect id="scrim" x="0" y="{y0}" width="{W}" height="{hero_h}" fill="url(#{grad})"/>',
-            self.text(m, title_top, self.case(block["eyebrow"]), 12, 600, c["accent"], family=self.f_mono, tracking=3.2),
-            self.text(m, title_baseline, title, size, 700, c["text"], family=self.f_display, leading=1.12),
-            self.text(m, body_y, body, 18 * s, 400, c["text-secondary"], leading=1.55),
-            f'<g id="cta">{self.card(m, by, bw, bh, c["accent"])}'
-            + self.text(m + 28, by + 37, self.case(block["cta"]), 16, 700, c["accent-ink"])
-            + self.icon(block["ctaIcon"], m + bw - 44, by + 20, 18, c["accent-ink"])
+            # 하단 페이드(위→아래 짙어짐): 부제·CTA 구간을 받친다. 히어로 전체를 덮는다.
+            f'<rect id="scrim" x="0" y="{y0}" width="{W}" height="{hero_h}" fill="url(#{bot_grad})"/>',
+            # 상단 스크림: eyebrow·헤드라인 구간에 겹쳐 밝은 사진 상단에서도 대비를 지킨다.
+            f'<rect id="scrim-top" x="0" y="{y0}" width="{W}" height="{top_h:.1f}" fill="url(#{top_grad})"/>',
+            self.text(
+                m,
+                pos["eyebrow"],
+                self.case(block["eyebrow"]),
+                12,
+                600,
+                c["accent"],
+                family=self.f_mono,
+                tracking=3.2,
+            ),
+            self.text(m, pos["title_first"], title, size, 700, c["text"], family=self.f_display, leading=title_lead),
+            self.text(m, pos["body_first"], body, body_size, 400, c["text-secondary"], leading=body_lead),
+            f'<g id="cta">{self.card(m, pos["by"], bw, bh, c["accent"])}'
+            + self.text(m + 28, pos["by"] + 37, self.case(block["cta"]), 16, 700, c["accent-ink"])
+            + self.icon(block["ctaIcon"], m + bw - 44, pos["by"] + 20, 18, c["accent-ink"])
             + "</g>",
         ]
         if block.get("note"):
-            parts.append(self.text(m + bw + 24, by + 37, self.case(block["note"]), 13, 400, c["text-muted"]))
+            parts.append(self.text(m + bw + 24, pos["by"] + 37, self.case(block["note"]), 13, 400, c["text-muted"]))
         return f'<g id="hero">{"".join(parts)}</g>', hero_h
 
     def hero_editorial_overlap(self, block, W, y0):
@@ -947,6 +1012,11 @@ class Renderer:
 
         2열 × 2행(불규칙 높이) 그리드로 캔버스를 분할한다. 히어로 안에 60px 이상
         사각 셀이 4개 이상 생기므로 감사기가 `modular-bento`로 식별한다.
+
+        하단 두 셀은 상단 셀의 eyebrow/부제를 그대로 되풀이하지 않는다(2단계
+        파일럿 결함: 거대한 빈 상자에 작은 중복 텍스트). 대신 레시피의 구조화된
+        내용 — stats의 핵심 수치, features의 하이라이트, quote의 편집 콜아웃 —
+        을 슬롯으로 채워 두 셀이 서로 다른 정보를 담는다.
         """
         c = self.colors
         s = self.scale
@@ -969,6 +1039,9 @@ class Renderer:
         body = self.wrap(self.case(block["body"]), 15 * s, col_l - 72)
         cell_style = f'rx="{self.radius}" stroke="{c["border"]}" stroke-width="{self.border_w}"'
         bot_left_w = col_l * 0.46
+        x4 = x_l + bot_left_w + gap
+        w4 = col_r + col_l * 0.54 - gap
+        ctx = self._bento_slots(block)
         parts = [
             # 셀1: 큰 텍스트 카드(좌상, 56%×360)
             f'<rect id="bento-cell-1" x="{x_l}" y="{row_top}" width="{col_l}" height="{row_top_h}" fill="{c["background"]}" {cell_style}/>',
@@ -990,33 +1063,180 @@ class Renderer:
             # 셀2: 도판 카드(우상, 44%×360)
             f'<rect id="bento-cell-2" x="{x_r}" y="{row_top}" width="{col_r}" height="{row_top_h}" fill="{c["surface"]}" {cell_style}/>',
             self.illustration(block["illustration"], x_r + 16, row_top + 16, col_r - 32, row_top_h - 32),
-            # 셀3: 메타 카드(좌하) — 얇은 강조 바
+            # 셀3: 핵심 수치 카드(좌하) — stats의 값/라벨. 얇은 강조 바.
             f'<rect id="bento-cell-3" x="{x_l}" y="{row_bot_y}" width="{bot_left_w}" height="{row_bot_h}" fill="{c["surface"]}" {cell_style}/>',
             f'<rect x="{x_l}" y="{row_bot_y}" width="{self.border_w * 2}" height="{row_bot_h}" fill="{c["accent"]}"/>',
-            self.text(
-                x_l + 24,
-                row_bot_y + 44,
-                self.case(block.get("note") or block.get("eyebrow") or ""),
-                12,
-                600,
-                c["text-secondary"],
-                family=self.f_mono,
-                tracking=1.2,
-            ),
-            # 셀4: 지표 카드(우하)
-            f'<rect id="bento-cell-4" x="{x_l + bot_left_w + gap}" y="{row_bot_y}" '
-            f'width="{col_r + col_l * 0.54 - gap}" height="{row_bot_h}" fill="{c["background"]}" {cell_style}/>',
-            self.text(
-                x_l + bot_left_w + gap + 24,
-                row_bot_y + row_bot_h / 2 + 8,
-                self.case(block["body"]),
-                13,
-                400,
-                c["text-muted"],
-                leading=1.4,
-            ),
         ]
+        parts += self._bento_metrics_cell(ctx, x_l, row_bot_y, bot_left_w, row_bot_h)
+        # 셀4: 하이라이트 + 편집 콜아웃 카드(우하)
+        parts.append(f'<rect id="bento-cell-4" x="{x4}" y="{row_bot_y}" width="{w4}" height="{row_bot_h}" fill="{c["background"]}" {cell_style}/>')
+        parts += self._bento_highlights_cell(ctx, x4, row_bot_y, w4, row_bot_h)
         return f'<g id="hero">{"".join(parts)}</g>', hero_h
+
+    def _bento_slots(self, block):
+        """벤토 하단 셀에 넣을 구조화 슬롯 — eyebrow/부제의 반복을 배제한다.
+
+        레시피의 stats(수치)·features(하이라이트)·quote(콜아웃)·header nav(태그)를
+        모으고, 상단 셀이 이미 보여준 eyebrow/제목과 같은 문자열은 버린다.
+        """
+        recipe = getattr(self, "recipe", None) or {}
+        metrics, highlights, tags, callout = [], [], [], ""
+
+        def normalize(value):
+            return " ".join(str(value or "").split()).casefold()
+
+        forbidden = {normalize(block.get("eyebrow"))}
+        forbidden |= {normalize(line) for line in str(block.get("title", "")).split("\n")}
+        forbidden.discard("")
+
+        def keep(value):
+            text = " ".join(str(value or "").split())
+            return text if text and normalize(text) not in forbidden else ""
+
+        for candidate in recipe.get("blocks", []):
+            kind = candidate.get("type")
+            if kind == "stats" and not metrics:
+                for item in candidate.get("items", []):
+                    value = keep(item.get("value"))
+                    if value and len(metrics) < 2:
+                        metrics.append({"value": value, "label": keep(item.get("label"))})
+            elif kind == "features" and not highlights:
+                for item in candidate.get("items", []):
+                    name = keep(item.get("title"))
+                    if name and len(highlights) < 3:
+                        highlights.append(name)
+            elif kind == "header" and not tags:
+                tags = [t for t in (keep(name) for name in candidate.get("nav", [])) if t][:4]
+            elif kind == "quote" and not callout:
+                callout = keep(candidate.get("text"))
+
+        # 레시피에 형제 블록이 없을 때: 히어로 블록 자체의 선택 슬롯으로 폴백.
+        if not metrics:
+            for item in block.get("metrics") or []:
+                if isinstance(item, dict):
+                    value, label = keep(item.get("value")), keep(item.get("label"))
+                else:
+                    value, label = keep(item), ""
+                if value and len(metrics) < 2:
+                    metrics.append({"value": value, "label": label})
+        if not highlights:
+            for name in block.get("highlights") or []:
+                text = keep(name)
+                if text and len(highlights) < 3:
+                    highlights.append(text)
+        if not tags:
+            tags = [t for t in (keep(name) for name in block.get("tags") or []) if t][:4]
+        if not callout:
+            callout = keep(block.get("callout"))
+        return {"metrics": metrics, "highlights": highlights, "tags": tags, "callout": callout}
+
+    def _bento_metrics_cell(self, ctx, x, y, w, h):
+        """좌하 셀 — 핵심 수치(최대 2개). 수치가 없으면 태그를 세로로 쌓는다."""
+        c = self.colors
+        parts = []
+        metrics = ctx["metrics"]
+        if metrics:
+            rows = [(68, 38, 100, 11), (168, 26, 190, 11)]
+            for index, metric in enumerate(metrics[: len(rows)]):
+                value_y, value_size, label_y, label_size = rows[index]
+                parts.append(
+                    self.text(
+                        x + 28,
+                        y + value_y,
+                        metric["value"],
+                        value_size,
+                        700,
+                        c["text"],
+                        family=self.f_display,
+                    )
+                )
+                if metric["label"]:
+                    parts.append(
+                        self.text(
+                            x + 28,
+                            y + label_y,
+                            metric["label"],
+                            label_size,
+                            500,
+                            c["text-muted"],
+                            family=self.f_mono,
+                            tracking=1.2,
+                        )
+                    )
+            return parts
+
+        if ctx["tags"]:
+            parts.append(f'<rect x="{x + 28}" y="{y + 40}" width="28" height="3" fill="{c["accent"]}"/>')
+            tag_y = y + 72
+            for tag in ctx["tags"][:4]:
+                parts.append(self.text(x + 28, tag_y, tag, 13, 600, c["text-secondary"], family=self.f_sans))
+                tag_y += 30
+            return parts
+
+        # 수치도 태그도 없을 때: 하이라이트 제목을 짧게 이어 붙인다(중복 금지).
+        item_y = y + 64
+        for name in ctx["highlights"][:2]:
+            parts.append(self.text(x + 28, item_y, name, 16, 700, c["text"], family=self.f_display))
+            item_y += 28
+        return parts
+
+    def _bento_highlights_cell(self, ctx, x, y, w, h):
+        """우하 셀 — 하이라이트 목록 + 편집 콜아웃. 두 슬롯이 서로 다른 정보를 담는다."""
+        c = self.colors
+        parts = []
+        highlights = ctx["highlights"]
+        callout = ctx["callout"]
+        has_side = bool(callout)
+        list_w = w * (0.50 if has_side else 0.84)
+        if highlights:
+            start_y = y + 62 if len(highlights) <= 2 else y + 54
+            step = 50 if len(highlights) <= 2 else 42
+            for index, name in enumerate(highlights[:3]):
+                base = start_y + index * step
+                parts.append(
+                    self.text(
+                        x + 28,
+                        base,
+                        f"{index + 1:02d}",
+                        11,
+                        600,
+                        c["accent"],
+                        family=self.f_mono,
+                        tracking=1.4,
+                    )
+                )
+                wrapped = self.wrap(self.case(name), 16 if len(highlights) <= 2 else 15, list_w - 52)
+                parts.append(
+                    self.text(
+                        x + 64,
+                        base,
+                        wrapped,
+                        16 if len(highlights) <= 2 else 15,
+                        700,
+                        c["text"],
+                        family=self.f_display,
+                        leading=1.25,
+                    )
+                )
+        elif ctx["tags"]:
+            parts.append(self.text(x + 28, y + 64, " · ".join(ctx["tags"]), 14, 600, c["text-secondary"], family=self.f_sans))
+
+        if has_side:
+            col_x = x + w * 0.56
+            parts.append(f'<rect x="{col_x}" y="{y + 40}" width="36" height="3" fill="{c["accent"]}"/>')
+            parts.append(
+                self.text(
+                    col_x,
+                    y + 80,
+                    self.wrap(self.case(callout), 19, w * 0.40),
+                    19,
+                    500,
+                    c["text-secondary"],
+                    family=self.f_display,
+                    leading=1.4,
+                )
+            )
+        return parts
 
     def hero_asymmetric_split(self, block, W, y0):
         """비대칭 4:6 분할 — 텍스트 40% / 도판 60%. 50:50 split과 구분되는 구조.
@@ -1922,6 +2142,7 @@ def main():
         r.colors.update({str(key): str(value) for key, value in override.items() if isinstance(value, str)})
     r.dark = dark
     r.embed_max_width = args.embed_max_width
+    r.recipe = recipe
     r.raster_mode = args.raster_mode
     r.raster_dir = args.raster_dir
     r.raster_policy = "preserve" if args.no_invert_raster else args.raster_policy

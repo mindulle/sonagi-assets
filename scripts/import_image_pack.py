@@ -84,7 +84,10 @@ def build_annotation(stem, args, per_file, material=None):
             "model": entry.get("model") or args.model,
             "prompt": entry.get("prompt") or args.prompt,
             "seed": entry.get("seed") or args.seed,
-            "generated_at": entry.get("generated_at") or args.generated_at or datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+            # Python 3.10 호환: `datetime.UTC`는 3.11+ 전용. `timezone.utc`로 고정.
+            "generated_at": entry.get("generated_at")
+            or args.generated_at
+            or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         }
     if material:
         payload["artwork_type"] = material["artwork_type"]

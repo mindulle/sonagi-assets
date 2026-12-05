@@ -134,6 +134,46 @@ def gradient_stops(root):
     return stops
 
 
+def gradient_profile(root):
+    """linearGradient id → [(offset, (rgb, alpha)), ...] (위→아래 순).
+
+    스크림은 한 면이 아니라 세로로 변하는 그라디언트다. 텍스트가 놓인 y에서의
+    실제 알파를 구하려면 정지점 전체가 필요하다(`hero_scrim.top_cover`).
+    """
+    profiles = {}
+    for el in root.iter():
+        if local(el.tag) != "linearGradient":
+            continue
+        ident = el.get("id")
+        if not ident:
+            continue
+        rows = []
+        for stop in el:
+            if local(stop.tag) != "stop":
+                continue
+            parsed = parse_color(stop.get("stop-color"))
+            if parsed is None:
+                continue
+            try:
+                offset = float(stop.get("offset", "0"))
+            except ValueError:
+                offset = 0.0
+            rows.append((max(0.0, min(1.0, offset)), parsed))
+        if rows:
+            profiles[ident] = sorted(rows)
+    return profiles
+
+
+def gradient_alpha_at(profile, fraction):
+    """그라디언트를 위(0)→아래(1) 비율로 선형 보간해 알파를 구한다."""
+    fraction = max(0.0, min(1.0, fraction))
+    for (o0, c0), (o1, c1) in zip(profile, profile[1:]):
+        if o0 <= fraction <= o1:
+            span = (fraction - o0) / (o1 - o0) if o1 > o0 else 0.0
+            return c0[1] + (c1[1] - c0[1]) * span
+    return profile[0][1][1] if fraction < profile[0][0] else profile[-1][1][1]
+
+
 def text_width(text, size):
     """글자폭 근사 — 한글 1.0em, 숫자/대문자 0.6em, 나머지 0.52em."""
     total = 0.0
@@ -173,12 +213,14 @@ class Lint:
 
 
 def collect_text(root, resolve=None):
-    """(text, size, x, anchor, fill, letter-spacing, local_fills).
+    """(text, size, x, anchor, fill, letter-spacing, group_rects, baseline_y).
 
-    `local_fills`는 텍스트가 놓인 그룹(`<g id>`) 안의 rect 채우기다. 버튼 글자는
-    캔버스 배경이 아니라 버튼 면 위에 있으므로, 대비 계산은 둘 다 후보로 둔다.
-    `resolve`는 fill 문자열을 hex로 바꾸는 함수다 — 스크림 그라디언트처럼
-    `url(#...)`인 채우기를 실효 면으로 해석할 때 쓴다.
+    `group_rects`는 텍스트가 놓인 그룹(`<g id>`) 안의 rect 채우기·기하
+    `[(fill, y, height), ...]`다. 버튼 글자는 캔버스 배경이 아니라 버튼 면 위에
+    있으므로, 대비 계산은 둘 다 후보로 둔다. 기하를 함께 넘겨 같은 그라디언트
+    스크림이라도 **텍스트가 놓인 높이의 알파**로 잰다 — 상단 스크림이 약해도
+    하단의 진한 정지점 덕에 통과하는 구멍을 막는다. `resolve`는 호환용이며
+    여기서는 쓰지 않는다(호출부가 기하를 보고 직접 해석한다).
     """
     out = []
 
@@ -189,25 +231,24 @@ def collect_text(root, resolve=None):
                 return
             fill = fill.strip()
             if HEX.match(fill):
-                into.append(fill)
-            elif resolve is not None:
-                resolved = resolve(fill)
-                if resolved:
-                    into.append(resolved)
+                into.append((fill, num(el, "y"), num(el, "height")))
+            elif fill.startswith("url("):
+                into.append((fill, num(el, "y"), num(el, "height")))
 
-    def walk(el, fill=None, skip=False, group_fills=None):
+    def walk(el, fill=None, skip=False, group_rects=None):
         tag = local(el.tag)
         if tag in ("defs", "clipPath", "pattern", "style"):
             skip = True
         if tag == "g" and el.get("id"):
-            group_fills = []
+            group_rects = []
             for child in el.iter():
-                rect_fills(child, group_fills)
+                rect_fills(child, group_rects)
         current = el.get("fill") or fill
         if tag == "text" and not skip:
             size = num(el, "font-size", 16.0)
             anchor = el.get("text-anchor", "start")
             spacing = num(el, "letter-spacing", 0.0)
+            baseline = num(el, "y")
             spans = [child for child in el if local(child.tag) == "tspan"]
             if spans:
                 # 여러 줄은 tspan마다 따로 잰다. 이어 붙이면 한 줄로 오판한다.
@@ -220,7 +261,8 @@ def collect_text(root, resolve=None):
                             anchor,
                             current,
                             spacing,
-                            list(group_fills or []),
+                            list(group_rects or []),
+                            baseline,
                         )
                     )
             else:
@@ -232,11 +274,12 @@ def collect_text(root, resolve=None):
                         anchor,
                         current,
                         spacing,
-                        list(group_fills or []),
+                        list(group_rects or []),
+                        baseline,
                     )
                 )
         for child in el:
-            walk(child, current, skip, group_fills)
+            walk(child, current, skip, group_rects)
 
     walk(root)
     return out
@@ -335,39 +378,59 @@ def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
         except (OSError, json.JSONDecodeError, AttributeError):
             surface = None
     gradients = gradient_stops(root)
+    profiles = gradient_profile(root)
 
-    def resolve_fill(fill):
-        """`url(#...)` 스크림 채우기를 실효 면 hex로 바꾼다.
-
-        가장 불투명한 정지점을 페이지 배경 위에 합성한다. 스크림이 이미지를
-        거의 덮으면(α≈0.94) 그 면은 사실상 배경색이므로, 텍스트 대비는 이미지
-        픽셀이 아니라 스크림 면을 기준으로 잰다 — 이미지가 뒤에 있다고 대비
-        실패로 몰지 않기 위해서다.
-        """
-        if not fill or not fill.startswith("url("):
+    def scrim_alpha_at(ident, y):
+        """`scrim-top` rect가 y를 덮으면 그 높이의 알파, 아니면 None."""
+        profile = profiles.get(ident)
+        if not profile:
             return None
-        ident = fill[4:].rstrip(")").lstrip("#")
-        parsed = gradients.get(ident)
-        if parsed is None:
-            return None
-        rgb, alpha = parsed
-        base = background or (0.0, 0.0, 0.0)
-        return rgb_to_hex(composite(rgb, alpha, base))
+        for el in root.iter():
+            if local(el.tag) != "rect" or el.get("id") != "scrim-top":
+                continue
+            if (el.get("fill") or "").strip() != f"url(#{ident})":
+                continue
+            top, height = num(el, "y"), num(el, "height")
+            if height > 0 and top <= y <= top + height:
+                return gradient_alpha_at(profile, (y - top) / height)
+        return None
 
     body_min = lint_state.param("text.contrast", "body")
     large_min = lint_state.param("text.contrast", "large")
     large_px = lint_state.param("text.contrast", "large_px")
     floor = lint_state.param("text.contrast", "floor", 3.0)
     flunks, warnings = [], []
-    for content, size, _, _, fill, _, local_fills in collect_text(root, resolve_fill):
+    for content, size, _, _, fill, _, local_rects, baseline_y in collect_text(root):
         rgb = hex_rgb(fill or "")
         if rgb is None or not content:
             continue
         bases = [b for b in (background, surface) if b is not None]
-        bases += [b for b in (hex_rgb(f) for f in local_fills) if b is not None]
-        if not bases:
+        top_scrim_ratio = None
+        for rect_fill, rect_y, rect_h in local_rects:
+            if rect_fill.startswith("url("):
+                ident = rect_fill[4:].rstrip(")").lstrip("#")
+                parsed = gradients.get(ident)
+                if parsed is None:
+                    continue
+                rgb_scrim, alpha = parsed
+                # text.contrast는 원래처럼 가장 진한 정지점을 실효 면으로 쓴다.
+                bases.append(composite(rgb_scrim, alpha, background or (0.0, 0.0, 0.0)))
+                # 상단 스크림에 놓인 텍스트는 밝은 사진 상단에서도 읽혀야 한다.
+                # 그 y의 실제 알파로 밝은/어두운 양 극단을 합성해 **최악**을 잰다.
+                actual = scrim_alpha_at(ident, baseline_y)
+                if actual is not None:
+                    ratio = min(contrast(rgb, composite(rgb_scrim, actual, extreme)) for extreme in ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0)))
+                    top_scrim_ratio = ratio if top_scrim_ratio is None else min(top_scrim_ratio, ratio)
+            else:
+                parsed = hex_rgb(rect_fill)
+                if parsed is not None:
+                    bases.append(parsed)
+        if not bases and top_scrim_ratio is None:
             continue
-        ratio = max(contrast(rgb, base) for base in bases)
+        ratio = max(contrast(rgb, base) for base in bases) if bases else top_scrim_ratio
+        if top_scrim_ratio is not None:
+            # 상단 스크림 위 텍스트는 약한 스크림이 밝은 상단에서 지는 경우를 잡는다.
+            ratio = min(ratio, top_scrim_ratio)
         threshold = large_min if size >= large_px else body_min
         entry = f"'{content[:24]}' {ratio:.2f}:1 < {threshold} (size {size:.0f})"
         if ratio < floor:
@@ -382,7 +445,7 @@ def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
     # 6. 오버플로
     margin = lint_state.param("text.overflow", "margin", 0)
     overflow = []
-    for content, size, x, anchor, _, spacing, _ in collect_text(root):
+    for content, size, x, anchor, _, spacing, *_rest in collect_text(root):
         if not content:
             continue
         w = text_width(content, size) + spacing * max(0, len(content) - 1)
