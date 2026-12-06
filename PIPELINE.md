@@ -118,8 +118,14 @@ render_recipe.py ... --embed-max-width 900
 
 | 블록     | 변형                                                                                           |
 | -------- | ---------------------------------------------------------------------------------------------- |
-| hero     | `split`(좌우) · `center`(중앙+도판) · `asymmetric`(이미지 우측 블리드) · `poster`(패널+전면 이미지) · `split-reverse`(거울상 split) · `full-bleed-scrim`(풀블리드 배경+스크림) · `editorial-overlap`(비대칭 대형 이미지+오버랩 카드) · `split-framed`(58:42 편집 분할+헤어라인 프레임) |
+| hero     | `split`(좌우) · `center`(중앙+도판) · `asymmetric`(이미지 우측 블리드) · `poster`(패널+전면 이미지) · `split-reverse`(거울상 split) · `full-bleed-scrim`(풀블리드 배경+스크림) · `editorial-overlap`(비대칭 대형 이미지+오버랩 카드) · `split-framed`(58:42 편집 분할+헤어라인 프레임) · `gallery-pedestal`(여백+고대비 페디스털) · `modular-bento`(비대칭 멀티셀 그리드) |
 | features | `cards`(카드 3열) · `list`(번호+룰) · `columns`(상단 룰 3단)                                   |
+
+`modular-bento`는 히어로 하단 셀을 레시피의 형제 섹션(stats 수치·features
+하이라이트·quote 콜아웃)으로 채운다. 셀이 실제로 흡수한 섹션은 본문에서 다시
+그리지 않는다 — 그러지 않으면 stats·quote가 밴토 밴드와 아래 본문에 두 번
+나온다(HOSTANDARD §5b). 콜아웃 칸에 다 들어가지 않는 quote처럼 흡수하지 못한
+내용은 본문 섹션으로 남는다.
 
 이미지 중심 히어로 세 모드(`full-bleed-scrim`·`editorial-overlap`·`split-framed`)는
 배경 이미지와 타이포 사이에 스크림(`<rect id="scrim">`)이나 표면 카드
@@ -347,6 +353,12 @@ python3 scripts/import_content.py content/atelier-landing.md \
 | 문장 길이 초과                  | 경고                  |
 | 들여쓴 필드(`  cta: ...`)       | 경고 + 필드로 처리    |
 | `hero.illustration` 한 줄 표기  | 경고 + 목록으로 변환  |
+
+도판 슬롯(`hero.illustration`·`gallery.items`)은 `kind:illustration`과
+`kind:photo`를 모두 받는다. `render_recipe.py`의 `RASTER_SLOT_KINDS`와 같은
+집합이라, 렌더가 받아들이는 사진 자산을 임포터가 미리 거부하지 않는다
+(HOSTANDARD §5a). 둘 다 없을 때만 오류다. 아이콘 슬롯은 여전히 `kind:icon`만
+받는다.
 
 지원 블록 12종: header · hero · stats · features · logos · quote · faq · cta · footer ·
 table · pricing · gallery.
