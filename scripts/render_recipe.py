@@ -193,6 +193,8 @@ RASTER_PRESERVE_TAGS = ("kind:photo", "origin:generated", "raster:preserve")
 RASTER_INVERT_TAGS = ("raster:invert",)
 # 일러스트 슬롯에 들어갈 수 있는 종류(사진도 일러스트 슬롯을 쓴다)
 RASTER_SLOT_KINDS = {"kind:illustration", "kind:photo"}
+# 벤토 좌하 셀이 담을 수 있는 stats 항목 수(본문 stats도 3개까지만 그린다)
+BENTO_METRIC_MAX = 3
 
 
 def raster_tags(item):
@@ -353,6 +355,11 @@ class Renderer:
         # 벤토 하단 셀이 형제 블록(stats/features/quote/header)에서 슬롯 내용을
         # 읽는다. 같은 eyebrow/부제를 반복하지 않기 위한 구조화 소스.
         self.recipe = {}
+        # 벤토 밴드가 내용을 흡수한 섹션 타입. 아래 본문에서 같은 섹션을 다시
+        # 그리면 stats·quote가 두 번 나온다(HOSTANDARD §5b). 렌더러가 실제로
+        # 흡수한 것만 기록하고, 페이지 루프가 그 섹션을 건너뛴다.
+        self.consumed = set()
+        self._bento_ctx = None
 
     def case(self, text):
         return text.upper() if self.upper else text
@@ -1007,6 +1014,54 @@ class Renderer:
             parts.append(self.text(img_x, pedestal_y + 64, self.case(block["note"]), 11, 400, c["text-muted"], family=self.f_mono, tracking=1.2))
         return f'<g id="hero">{"".join(parts)}</g>', hero_h
 
+    def _bento_geometry(self, W):
+        """벤토 그리드 기하 — `prepare_consumed`와 `hero_modular_bento`가 공유한다."""
+        m = 56
+        gap = 20
+        hero_h = 640
+        total_w = W - 2 * m
+        col_l = total_w * 0.56
+        col_r = total_w - col_l - gap
+        row_top_h = 360
+        row_bot_h = hero_h - row_top_h - gap - 20
+        bot_left_w = col_l * 0.46
+        w4 = col_r + col_l * 0.54 - gap
+        return {
+            "m": m,
+            "gap": gap,
+            "hero_h": hero_h,
+            "col_l": col_l,
+            "col_r": col_r,
+            "row_top_h": row_top_h,
+            "row_bot_h": row_bot_h,
+            "bot_left_w": bot_left_w,
+            "w4": w4,
+        }
+
+    def prepare_consumed(self, W):
+        """페이지 루프 전에 벤토 밴드가 흡수할 섹션을 미리 계산한다.
+
+        레시피에서 hero가 stats/quote보다 뒤에 와도 소비 판정이 흔들리지 않도록,
+        렌더 순서와 무관하게 한 번 계산해 둔다. 결과는 `_bento_ctx`에 두고
+        `hero_modular_bento`가 재사용한다.
+        """
+        if self.hero_layout != "modular-bento":
+            return None
+        if self.bp != "desktop":
+            # 벤토 밴드는 데스크톱 전용이다. 모바일/태블릿은 hero_mobile을 쓰므로
+            # 아무 섹션도 흡수하지 않는다(흡수하면 본문이 사라진다).
+            return None
+        hero = next((b for b in (getattr(self, "recipe", None) or {}).get("blocks", []) if b.get("type") == "hero"), None)
+        if not hero or not hero.get("illustration"):
+            return None
+        geo = self._bento_geometry(W)
+        self._bento_ctx = self._bento_slots(
+            hero,
+            callout_width=geo["w4"] * 0.40,
+            callout_height=geo["row_bot_h"] - 96,
+        )
+        return self._bento_ctx
+
     def hero_modular_bento(self, block, W, y0):
         """모듈러 벤토 — 비대칭 멀티셀 카드 그리드. 한 셀은 도판, 나머지는 정보.
 
@@ -1020,28 +1075,28 @@ class Renderer:
         """
         c = self.colors
         s = self.scale
-        m = 56
-        gap = 20
-        hero_h = 640
-        total_w = W - 2 * m
-        col_l = total_w * 0.56
-        col_r = total_w - col_l - gap
+        geo = self._bento_geometry(W)
+        m = geo["m"]
+        gap = geo["gap"]
+        hero_h = geo["hero_h"]
+        col_l = geo["col_l"]
+        col_r = geo["col_r"]
         x_l = m
         x_r = m + col_l + gap
         row_top = y0 + 20
-        row_top_h = 360
+        row_top_h = geo["row_top_h"]
         row_bot_y = row_top + row_top_h + gap
-        row_bot_h = hero_h - row_top_h - gap - 20
+        row_bot_h = geo["row_bot_h"]
         size = 52 * s
         # 큰 셀: 제목 + 도판(텍스트 카드)
         title = self.wrap_title(self.case(block["title"]), size, col_l - 72)
         lines = title.count("\n") + 1
         body = self.wrap(self.case(block["body"]), 15 * s, col_l - 72)
         cell_style = f'rx="{self.radius}" stroke="{c["border"]}" stroke-width="{self.border_w}"'
-        bot_left_w = col_l * 0.46
+        bot_left_w = geo["bot_left_w"]
         x4 = x_l + bot_left_w + gap
-        w4 = col_r + col_l * 0.54 - gap
-        ctx = self._bento_slots(block)
+        w4 = geo["w4"]
+        ctx = getattr(self, "_bento_ctx", None) or self._bento_slots(block, callout_width=w4 * 0.40, callout_height=row_bot_h - 96)
         parts = [
             # 셀1: 큰 텍스트 카드(좌상, 56%×360)
             f'<rect id="bento-cell-1" x="{x_l}" y="{row_top}" width="{col_l}" height="{row_top_h}" fill="{c["background"]}" {cell_style}/>',
@@ -1073,13 +1128,17 @@ class Renderer:
         parts += self._bento_highlights_cell(ctx, x4, row_bot_y, w4, row_bot_h)
         return f'<g id="hero">{"".join(parts)}</g>', hero_h
 
-    def _bento_slots(self, block):
+    def _bento_slots(self, block, *, callout_width=None, callout_height=None):
         """벤토 하단 셀에 넣을 구조화 슬롯 — eyebrow/부제의 반복을 배제한다.
 
         레시피의 stats(수치)·features(하이라이트)·quote(콜아웃)·header nav(태그)를
         모으고, 상단 셀이 이미 보여준 eyebrow/제목과 같은 문자열은 버린다.
+
+        슬롯에 실제로 넣은 섹션은 `self.consumed`에 기록해, 페이지 루프가
+        같은 섹션을 아래 본문에서 한 번 더 그리지 않게 한다(HOSTANDARD §5b:
+        stats·quote가 벤토 밴드와 하단 본문에 두 번 나오던 결함). 순서는
+        보장하지 않는다 — `quote`가 `stats`보다 앞서도 서로 독립이다.
         """
-        recipe = getattr(self, "recipe", None) or {}
         metrics, highlights, tags, callout = [], [], [], ""
 
         def normalize(value):
@@ -1093,22 +1152,31 @@ class Renderer:
             text = " ".join(str(value or "").split())
             return text if text and normalize(text) not in forbidden else ""
 
-        for candidate in recipe.get("blocks", []):
+        for candidate in self._bento_siblings():
             kind = candidate.get("type")
             if kind == "stats" and not metrics:
+                picked = []
                 for item in candidate.get("items", []):
                     value = keep(item.get("value"))
-                    if value and len(metrics) < 2:
-                        metrics.append({"value": value, "label": keep(item.get("label"))})
+                    if value and len(picked) < BENTO_METRIC_MAX:
+                        picked.append({"value": value, "label": keep(item.get("label"))})
+                # 본문 stats 렌더러도 3개까지만 그리므로, 벤토가 앞 3개를 담으면
+                # 같은 값을 두 번 그리지 않는다(4개 이상이어도 본문은 3개만 보인다).
+                if picked:
+                    metrics = picked
+                    self._consume(candidate)
             elif kind == "features" and not highlights:
-                for item in candidate.get("items", []):
-                    name = keep(item.get("title"))
-                    if name and len(highlights) < 3:
-                        highlights.append(name)
+                # features는 제목만 미리보기로 보여 주고 본문 섹션은 그대로 둔다.
+                highlights = [name for name in (keep(item.get("title")) for item in candidate.get("items", [])) if name][:3]
             elif kind == "header" and not tags:
                 tags = [t for t in (keep(name) for name in candidate.get("nav", [])) if t][:4]
             elif kind == "quote" and not callout:
-                callout = keep(candidate.get("text"))
+                text = keep(candidate.get("text"))
+                # 콜아웃 칸에 다 들어가는 인용만 흡수한다. 넘치면 벤토에 넣지 않고
+                # 본문 quote를 그대로 남긴다(잘린 인용도, 두 번 그린 인용도 결함).
+                if text and self._callout_fits(text, callout_width, callout_height):
+                    callout = text
+                    self._consume(candidate)
 
         # 레시피에 형제 블록이 없을 때: 히어로 블록 자체의 선택 슬롯으로 폴백.
         if not metrics:
@@ -1130,13 +1198,49 @@ class Renderer:
             callout = keep(block.get("callout"))
         return {"metrics": metrics, "highlights": highlights, "tags": tags, "callout": callout}
 
+    def _bento_siblings(self):
+        """벤토 밴드가 슬롯을 읽을 형제 블록 — 타입별 첫 항목만.
+
+        레시피 순서와 무관하게 stats·features·quote·header의 **첫** 블록을
+        고른다. `import_content.py`가 카드 타입이 아닌 섹션의 중복을 이미
+        막으므로 첫 항목이 유일하다.
+        """
+        recipe = getattr(self, "recipe", None) or {}
+        picked, seen = [], set()
+        for candidate in recipe.get("blocks", []):
+            kind = candidate.get("type")
+            if kind in ("stats", "features", "quote", "header") and kind not in seen:
+                seen.add(kind)
+                picked.append(candidate)
+        return picked
+
+    def _consume(self, block):
+        """벤토 밴드가 흡수한 섹션을 기록한다(페이지 루프가 건너뛴다)."""
+        if block.get("type") in ("stats", "features", "quote"):
+            self.consumed.add(block.get("type"))
+
+    def _callout_fits(self, text, width, height):
+        """콜아웃이 벤토 셀 안에 다 들어가는지 근사로 본다.
+
+        넘치면 잘라 그리지 않고 본문 quote로 남긴다(잘린 인용은 결함이다).
+        """
+        if not width or not height:
+            return True
+        wrapped = self.wrap(self.case(text), 19, width)
+        lines = wrapped.count("\n") + 1
+        return lines * 19 * 1.4 <= height
+
     def _bento_metrics_cell(self, ctx, x, y, w, h):
-        """좌하 셀 — 핵심 수치(최대 2개). 수치가 없으면 태그를 세로로 쌓는다."""
+        """좌하 셀 — 핵심 수치(stats 항목 전부, 최대 3개). 없으면 태그를 세로로 쌓는다."""
         c = self.colors
         parts = []
         metrics = ctx["metrics"]
         if metrics:
-            rows = [(68, 38, 100, 11), (168, 26, 190, 11)]
+            if len(metrics) <= 2:
+                rows = [(68, 38, 100, 11), (168, 26, 190, 11)][: len(metrics)]
+            else:
+                # 3개는 큰 수치를 줄이고 행 간격을 균등하게 좁힌다(셀 240px).
+                rows = [(56, 30, 74, 10), (124, 30, 142, 10), (192, 30, 210, 10)]
             for index, metric in enumerate(metrics[: len(rows)]):
                 value_y, value_size, label_y, label_size = rows[index]
                 parts.append(
@@ -2156,6 +2260,8 @@ def main():
     r.bp = args.breakpoint
     r.M = 56 if args.breakpoint == "desktop" else (32 if args.breakpoint == "tablet" else 20)
     r.K = 1.0 if args.breakpoint == "desktop" else (0.88 if args.breakpoint == "tablet" else 0.72)
+    # 벤토 밴드가 흡수할 섹션을 렌더 순서와 무관하게 먼저 확정한다.
+    r.prepare_consumed(W)
 
     body = []
     body.append('<defs><filter id="mono"><feColorMatrix type="saturate" values="0"/></filter></defs>')
@@ -2166,6 +2272,10 @@ def main():
         if kind == "header":
             body.append(r.header(block, W))
             y = r.header_height()
+            continue
+        if r.consumed and kind in r.consumed:
+            # 벤토 밴드가 이미 흡수한 섹션(stats/quote)은 본문에서 다시 그리지
+            # 않는다(HOSTANDARD §5b: 상단 벤토 + 하단 본문 중복).
             continue
         if r.ornament.get("motif", "none") != "none" and index > 0 and kind in ornament_types:
             # 장식은 블록 사이에 자기 자리를 차지한다(앞뒤로 BLOCK_GAP)

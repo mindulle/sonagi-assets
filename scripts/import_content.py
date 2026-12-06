@@ -38,11 +38,18 @@ FIELDS = {
 
 LIMITS = {
     "hero.title": 40,
+    # 기준은 '60자 내외'(CONTENT_FORMAT.md §8)이고, 70자는 경고 상한이다.
+    # 경고일 뿐 생성은 계속하므로 74자 브리프 문장도 통과한다(HOSTANDARD §5c).
     "hero.body": 70,
     "features.title": 16,
     "faq.title": 16,
     "quote.text": 120,
 }
+
+# 래스터 슬롯이 받는 자산 종류. `render_recipe.RASTER_SLOT_KINDS`와 같은 집합이며
+# 카탈로그의 `kind:*` 태그 이름으로 비교한다(두 목록의 일치는 테스트가 고정한다).
+# 렌더러가 `kind:photo`를 도판 슬롯에 넣을 수 있으므로 임포터도 거부하면 안 된다.
+RASTER_SLOT_KINDS = ("illustration", "photo")
 
 FIELD_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*):\s?(.*)$")
 
@@ -378,43 +385,66 @@ def asset_index(catalog_path, report):
 
 
 def check_assets(blocks, index, report):
-    def lookup(name, kind, where):
-        table = index.get(kind, {})
+    """블록이 참조하는 자산이 카탈로그에 있는지, 쓸 수 있는지 본다.
+
+    도판 슬롯(`hero.illustration`·`gallery.items`)은 `RASTER_SLOT_KINDS`
+    (illustration·photo)를 모두 받는다. `render_recipe.RASTER_SLOT_KINDS`와
+    같은 집합이라, 렌더가 받아들이는 자산을 임포터가 미리 거부하지 않는다
+    (HOSTANDARD §5a). 아이콘 슬롯은 `icon`만 본다.
+    """
+
+    def report_scope(item, name, where):
+        scope = item.get("license_scope")
+        if scope == "blocked":
+            report.error(
+                None,
+                f"{where}: `{name}` 사용 불가 (scope={scope}, license={item.get('license')})",
+            )
+        elif scope == "output":
+            report.warn(
+                None,
+                f"{where}: `{name}`은 결과물 전용입니다 (scope=output, license={item.get('license')}) — 에셋 팩에는 넣을 수 없습니다",
+            )
+
+    def lookup_raster(name, where):
+        """래스터 슬롯 이름을 illustration·photo 어디서든 찾는다."""
+        matches = [index[kind][name] for kind in RASTER_SLOT_KINDS if name in index.get(kind, {})]
+        if matches:
+            for item in matches:
+                report_scope(item, name, where)
+            return
+        known = sorted({n for kind in RASTER_SLOT_KINDS for n in index.get(kind, {})})
+        suggestion = difflib.get_close_matches(name, known, n=1)
+        hint = f" (`{suggestion[0]}` 아닌가요?)" if suggestion else ""
+        kinds = " 또는 ".join(RASTER_SLOT_KINDS)
+        report.error(None, f"{where}: {kinds} `{name}`을 카탈로그에서 찾을 수 없습니다{hint}")
+
+    def lookup_icon(name, where):
+        table = index.get("icon", {})
         if name in table:
-            item = table[name]
-            scope = item.get("license_scope")
-            if scope == "blocked":
-                report.error(
-                    None,
-                    f"{where}: `{name}` 사용 불가 (scope={scope}, license={item.get('license')})",
-                )
-            elif scope == "output":
-                report.warn(
-                    None,
-                    f"{where}: `{name}`은 결과물 전용입니다 (scope=output, license={item.get('license')}) — 에셋 팩에는 넣을 수 없습니다",
-                )
+            report_scope(table[name], name, where)
             return
         suggestion = difflib.get_close_matches(name, sorted(table), n=1)
         hint = f" (`{suggestion[0]}` 아닌가요?)" if suggestion else ""
-        report.error(None, f"{where}: {kind} `{name}`을 카탈로그에서 찾을 수 없습니다{hint}")
+        report.error(None, f"{where}: icon `{name}`을 카탈로그에서 찾을 수 없습니다{hint}")
 
     for block in blocks:
         kind = block["type"]
         if kind == "hero":
             for name in block["illustration"]:
-                lookup(name, "illustration", "hero.illustration")
+                lookup_raster(name, "hero.illustration")
         if kind == "gallery":
             for name in block["items"]:
-                lookup(name, "illustration", "gallery")
+                lookup_raster(name, "gallery")
         if kind == "features":
             for item in block["items"]:
-                lookup(item["icon"], "icon", f"features/{item['title']}")
+                lookup_icon(item["icon"], f"features/{item['title']}")
         if kind == "cta" and block.get("ctaIcon"):
-            lookup(block["ctaIcon"], "icon", "cta.ctaIcon")
+            lookup_icon(block["ctaIcon"], "cta.ctaIcon")
         if kind == "header" and block.get("nav"):
             continue
         if kind == "hero" and block.get("ctaIcon"):
-            lookup(block["ctaIcon"], "icon", "hero.ctaIcon")
+            lookup_icon(block["ctaIcon"], "hero.ctaIcon")
 
 
 def parse(path, report):

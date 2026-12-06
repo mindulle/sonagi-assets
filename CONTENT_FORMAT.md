@@ -215,10 +215,15 @@ render_recipe.py --recipe recipes/studio-plan-dark.json --dark ...
 | 필드 | 기준 |
 | --- | --- |
 | `hero.title` | 한 줄 20자 내외, 최대 2줄 |
-| `hero.body` | 60자 내외 |
+| `hero.body` | 60자 내외 (경고 상한 70자) |
 | `stats.label` | 12자 내외 |
 | `features.title` | 14자 내외 |
 | `features` item `body` | 50자 내외 |
 | `faq` 답변 | 100자 내외 |
 
 넘으면 경고만 하고 생성은 계속한다. 판단은 사람이 한다.
+
+`hero.body`의 70자는 **경고 상한**이다(권장 60자 + 여유 10자). 브리프가 준
+부제가 70자를 넘겨도 오류가 아니라 경고이므로 `entry_pack`은 그대로 진행한다
+(HOSTANDARD 리허설 §5c). 상한을 올리면 "60자 내외"라는 권장과 어긋나므로
+값은 그대로 두고, 경고 문구에 기준과 현재 글자 수를 함께 남긴다.
