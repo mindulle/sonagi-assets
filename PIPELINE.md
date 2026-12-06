@@ -895,7 +895,7 @@ Image를 돌려준다.
 
 | 함수 | 무엇을 하나 | 결정론 |
 | --- | --- | --- |
-| `paper_grain(image, strength, seed)` | 미세 모노 노이즈로 지류 질감 | 시드 고정 타일 |
+| `paper_grain(image, strength, seed)` | 미세 모노 노이즈로 지류 질감 | 시드 고정 전프레임 난수 |
 | `palette_quantize(image, colors)` | 팔레트 축소(기본 디더 없음) | 같은 입력 → 같은 팔레트 |
 | `contrast_scrim(image, color, alpha, direction)` | 방향성 스크림으로 글자 대비 확보 | 고정 LUT 마스크 |
 | `smart_crop(image, aspect, focal)` | 초점/엔트로피 크롭으로 종횡비 맞춤 | 고정 순서 탐색 |
