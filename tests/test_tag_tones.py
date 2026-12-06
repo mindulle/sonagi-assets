@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import tag_tones  # noqa: E402
@@ -138,6 +139,40 @@ class TagTonesTests(unittest.TestCase):
         self.assertEqual(stats["skipped_invalid"], 1)
         self.assertEqual(stats["updated"], 0)
         self.assertNotIn("tones", merged["items"][0])
+
+    def test_no_hardcoded_proxy_defaults_in_source(self):
+        source = open(os.path.join(os.path.dirname(__file__), "..", "scripts", "tag_tones.py"), encoding="utf-8").read()
+        self.assertNotIn("38107", source)
+        self.assertNotIn("CLIPROXY", source)
+
+    def test_resolve_vision_api_prefers_explicit_args(self):
+        base, key = tag_tones.resolve_vision_api("https://example.test/v1", "explicit-key")
+        self.assertEqual(base, "https://example.test/v1")
+        self.assertEqual(key, "explicit-key")
+
+    def test_resolve_vision_api_uses_openai_env(self):
+        env = {"OPENAI_API_KEY": "sk-test", "OPENAI_BASE_URL": "https://compat.test"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            base, key = tag_tones.resolve_vision_api()
+        self.assertEqual(base, "https://compat.test")
+        self.assertEqual(key, "sk-test")
+
+    def test_resolve_vision_api_defaults_to_official_openai(self):
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True):
+            base, key = tag_tones.resolve_vision_api()
+        self.assertEqual(base, tag_tones.DEFAULT_API_BASE)
+        self.assertEqual(key, "sk-test")
+
+    def test_resolve_vision_api_errors_when_unconfigured(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(SystemExit) as ctx:
+                tag_tones.resolve_vision_api()
+        self.assertIn("OPENAI_API_KEY", str(ctx.exception))
+
+    def test_chat_completion_endpoint_normalizes_v1(self):
+        self.assertEqual(tag_tones._chat_completions_endpoint("https://api.openai.com"), "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(tag_tones._chat_completions_endpoint("https://api.openai.com/"), "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(tag_tones._chat_completions_endpoint("https://compat.test/v1"), "https://compat.test/v1/chat/completions")
 
 
 if __name__ == "__main__":

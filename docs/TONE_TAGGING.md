@@ -85,16 +85,17 @@ kind:   asset 11,937 · glyph 3,001
 
 | 요소 | 위치 |
 | --- | --- |
-| cliproxy(모델 API) | `llmops-instance` |
+| 모델 API (OpenAI 호환) | `OPENAI_API_KEY`, 선택 `OPENAI_BASE_URL` |
 | 자산 이미지(7.2GB) | `devops:/srv/sonagi-assets/library` |
 | 카탈로그 | `devops:/srv/sonagi-assets/catalog/catalog.json` |
 | 스카우트 코드 | `sonagi-graph` |
 
-이 머신에서는 `llmops-instance` SSH가 publickey로 거부되고 cliproxy도 닿지
-않는다. 따라서 스파이크는 **llmops-instance에서 시작하는 세션**에서 돌려야 한다.
+모델 API는 표준 OpenAI 호환이면 된다. 공식 OpenAI를 쓰면 `OPENAI_API_KEY`만 있으면
+되고, 다른 호환 엔드포인트를 쓰면 `OPENAI_BASE_URL`(또는 `--api-base`)과 `--api-key`를
+지정한다. 둘 다 없으면 `tag_tones.py tag`가 설정 안내와 함께 즉시 실패한다.
 
 ```bash
-# 1) llmops에서 샘플 목록 뽑기
+# 1) 샘플 목록 뽑기
 python3 - <<'PY'
 import json, hashlib
 items = json.load(open('/tmp/catalog-real.json'))['items']
@@ -104,7 +105,8 @@ print(json.dumps(targets[:50], ensure_ascii=False, indent=2))
 PY
 
 # 2) devops에서 썸네일 50장 가져오기 (경로는 catalog.item.path 기준)
-# 3) cliproxy로 태깅 → tones.json
+# 3) OpenAI 호환 API로 태깅 → tones.json
+#    OPENAI_API_KEY=... python3 scripts/tag_tones.py tag --samples /tmp/samples.json --out /tmp/tones.json
 # 4) 사람 검수 → agreement.json
 ```
 
