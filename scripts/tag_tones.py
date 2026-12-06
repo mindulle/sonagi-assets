@@ -25,6 +25,8 @@ GEMINI_APP_MODEL = "Google Gemini app (exact model version unknown)"
 GEMINI_APP_PROMPT_VERSION = "tone-v0.2-gemini-app"
 MAX_TONES = 2
 PASS_THRESHOLD = 0.80
+# 표준 OpenAI 호환 엔드포인트. 사내 프록시 없이 환경변수만으로 동작한다.
+DEFAULT_API_BASE = "https://api.openai.com"
 
 # v0.2: 서로 다른 측정 차원을 분리한다. 같은 차원의 두 값은 동시에 쓸 수 없다.
 # 근거: docs/TONE_TAXONOMY_V02.md
@@ -355,6 +357,30 @@ def _image_to_data_url(path: str) -> str:
     return f"data:{mime};base64,{b64}"
 
 
+def resolve_vision_api(api_base: str = "", api_key: str = "") -> tuple[str, str]:
+    """OpenAI 호환 엔드포인트·키를 인자/환경변수에서 해석한다.
+
+    `--api-base`(또는 `OPENAI_BASE_URL`)를 주지 않으면 공식 OpenAI 엔드포인트를 쓰고,
+    그 경우 `OPENAI_API_KEY`(또는 `--api-key`)가 반드시 있어야 한다.
+    """
+    base = (api_base or os.environ.get("OPENAI_BASE_URL") or DEFAULT_API_BASE).rstrip("/")
+    key = api_key or os.environ.get("OPENAI_API_KEY", "")
+    if base == DEFAULT_API_BASE and not key:
+        raise SystemExit(
+            "OPENAI_API_KEY가 설정되어 있지 않습니다. "
+            "공식 OpenAI를 쓰려면 OPENAI_API_KEY를, 다른 OpenAI 호환 엔드포인트를 쓰려면 "
+            "OPENAI_BASE_URL(또는 --api-base)과 --api-key를 지정하세요."
+        )
+    return base, key
+
+
+def _chat_completions_endpoint(api_base: str) -> str:
+    base = api_base.rstrip("/")
+    if not base.endswith("/v1"):
+        base += "/v1"
+    return base + "/chat/completions"
+
+
 def _call_vision_api(
     api_base: str,
     model: str,
@@ -362,7 +388,7 @@ def _call_vision_api(
     image_url_or_data: str,
     api_key: str = "",
 ) -> str:
-    endpoint = api_base.rstrip("/") + "/v1/chat/completions"
+    endpoint = _chat_completions_endpoint(api_base)
     payload = {
         "model": model,
         "temperature": 0,
@@ -402,9 +428,17 @@ def main(argv: list[str] | None = None) -> int:
 
     p_tag = sub.add_parser("tag", help="vision 모델로 샘플 태깅")
     p_tag.add_argument("--samples", required=True, help="샘플 목록 JSON 경로")
-    p_tag.add_argument("--api-base", default="http://127.0.0.1:38107", help="cliproxy/OpenAI 호환 URL")
+    p_tag.add_argument(
+        "--api-base",
+        default="",
+        help="OpenAI 호환 URL (기본: OPENAI_BASE_URL, 없으면 https://api.openai.com)",
+    )
     p_tag.add_argument("--model", default="gemini-2.5-flash")
-    p_tag.add_argument("--api-key", default=os.environ.get("CLIPROXY_API_KEY", ""))
+    p_tag.add_argument(
+        "--api-key",
+        default="",
+        help="API 키 (기본: OPENAI_API_KEY)",
+    )
     p_tag.add_argument("--image-url-template", default="", help="예: http://100.82.121.40:34920/api/image/{id}/thumbnail")
     p_tag.add_argument("--library-root", default="")
     p_tag.add_argument("--dry-run", action="store_true")
@@ -440,6 +474,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "tag":
         raw = json.load(open(args.samples, encoding="utf-8"))
         samples = raw.get("items") if isinstance(raw, dict) else raw
+        api_base, api_key = ("", "")
+        if not args.dry_run:
+            api_base, api_key = resolve_vision_api(args.api_base, args.api_key)
         results = []
         for item in samples:
             item_id = item["id"]
@@ -457,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 raise SystemExit(f"이미지 경로/URL 없음: {item_id}")
 
-            reply = _call_vision_api(args.api_base, args.model, prompt, img, api_key=args.api_key)
+            reply = _call_vision_api(api_base, args.model, prompt, img, api_key=api_key)
             tones, rationale = parse_tone_response(reply)
             results.append(
                 {

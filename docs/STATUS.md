@@ -91,7 +91,7 @@ dist/
 
 | 항목       | 상태                                                                   |
 | ---------- | ---------------------------------------------------------------------- |
-| 모델       | `gemini-3.1-flash-image` (cliproxyapi 경유), 로컬 `sd-turbo`(CPU) 대안 |
+| 모델       | `gemini-3.1-flash-image` (OpenAI 호환 API), 로컬 `sd-turbo`(CPU) 대안   |
 | 해상도     | 1408×768 (gemini) / 384~512 (sd-turbo)                                 |
 | 메타데이터 | `items.annotation`에 모델·프롬프트·생성일                              |
 | scope      | `output` 강제 (파일 재배포 금지)                                       |
