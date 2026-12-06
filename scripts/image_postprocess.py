@@ -16,6 +16,7 @@
 
 - **순수 함수**: 입력 Image를 바꾸지 않고 새 Image를 돌려준다.
 - **결정론**: 난수는 시드 기반이며, 좌표 탐색은 고정 순서로 훑는다.
+- **무주기**: `paper_grain`은 전 프레임 1회 난수를 써서 타일 이음매가 없다.
 - **의존성 최소**: Pillow만 쓴다(CI 결정론 잡과 같은 버전).
 
 사용::
@@ -38,7 +39,6 @@ except ImportError as exc:  # pragma: no cover - CI는 pillow를 설치한다
     raise SystemExit("image_postprocess.py에는 Pillow가 필요합니다: pip install pillow") from exc
 
 DEFAULT_SEED = 7
-GRAIN_TILE = 64
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -65,17 +65,21 @@ def paper_grain(image: Image.Image, strength: float = 0.06, seed: int = DEFAULT_
     """미세한 모노 노이즈를 블렌드해 지류 질감을 준다.
 
     `strength`는 0~1. 0이면 원본과 같은 픽셀을 돌려주고, 0.05~0.1이면
-    인쇄물의 종이 알갱이처럼 보인다. 시드가 같으면 항상 같은 노이즈 타일을
-    만들고, 타일을 NEAREST로 확대해 픽셀 단위로 결정론을 지킨다.
+    인쇄물의 종이 알갱이처럼 보인다. 시드가 같으면 항상 같은 알갱이가
+    나오도록, 이미지 **전체 크기**의 노이즈를 시드 기반 난수로 한 번에
+    만든다. 작은 타일을 확대하지 않으므로 주기적 사각 격자(블록 이음매)가
+    생기지 않고, 픽셀 단위로 결정론이 유지된다.
     """
     if not 0.0 <= strength <= 1.0:
         raise ValueError("strength는 0~1 사이여야 합니다")
     rgb = _as_rgb(image)
     if strength == 0.0:
         return rgb.copy()
+    width, height = rgb.size
     rnd = random.Random(seed)
-    tile = Image.frombytes("L", (GRAIN_TILE, GRAIN_TILE), bytes(rnd.randrange(256) for _ in range(GRAIN_TILE * GRAIN_TILE)))
-    noise = tile.resize(rgb.size, Image.Resampling.NEAREST).filter(ImageFilter.GaussianBlur(0.6))
+    # 전 프레임 1회 난수 → 타일 반복 없음. Pillow 9+ `randbytes`로 결정론 유지.
+    noise = Image.frombytes("L", (width, height), rnd.randbytes(width * height))
+    noise = noise.filter(ImageFilter.GaussianBlur(0.6))
     noise_rgb = Image.merge("RGB", (noise, noise, noise))
     # 노이즈를 평균으로 당겨 원본 밝기를 유지한 채 알갱이만 얹는다.
     neutral = Image.new("RGB", rgb.size, (128, 128, 128))

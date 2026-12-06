@@ -61,6 +61,78 @@ class PaperGrainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pp.paper_grain(gradient_image(), strength=1.5)
 
+    def test_no_square_tile_seams(self):
+        """이전 64px 타일 확대 방식은 13×8px 사각 블록 이음매를 만들었다.
+
+        평탄한 회색 바탕에 그레인을 얹은 뒤 잔차(밝기 - 128)의 가로·세로
+        자기상관을 재서, 짧은 지연에서도 주기 상관이 솟지 않는지 확인한다.
+        이전 방식은 lag 2에서 이미 ≈0.9의 상관을 보였다.
+        """
+        width, height = 240, 160
+        flat = Image.new("RGB", (width, height), (128, 128, 128))
+        out = pp.paper_grain(flat, strength=0.12, seed=7).convert("L")
+        px = pp._pixels(out)
+
+        def correlation(lag, axis):
+            n = 0
+            sum_a = sum_b = sum_ab = sum_aa = sum_bb = 0
+            if axis == "x":
+                coords = ((y * width + x, y * width + x + lag) for y in range(height) for x in range(width - lag))
+            else:
+                coords = ((y * width + x, (y + lag) * width + x) for y in range(height - lag) for x in range(width))
+            for i, j in coords:
+                a = px[i] - 128
+                b = px[j] - 128
+                n += 1
+                sum_a += a
+                sum_b += b
+                sum_ab += a * b
+                sum_aa += a * a
+                sum_bb += b * b
+            mean_a = sum_a / n
+            mean_b = sum_b / n
+            cov = sum_ab / n - mean_a * mean_b
+            var_a = sum_aa / n - mean_a * mean_a
+            var_b = sum_bb / n - mean_b * mean_b
+            if var_a <= 0 or var_b <= 0:
+                return 0.0
+            return cov / (var_a**0.5 * var_b**0.5)
+
+        # 이전 타일 방식은 13×8px 블록 때문에 짧은 지연에서 상관이 ≈0.9였다.
+        for lag in (2, 4, 8, 13, 16, 32):
+            self.assertLess(
+                abs(correlation(lag, "x")),
+                0.4,
+                f"가로 lag={lag} 자기상관이 너무 큽니다(타일 이음매 의심)",
+            )
+        for lag in (2, 4, 8, 13, 16, 32):
+            self.assertLess(
+                abs(correlation(lag, "y")),
+                0.4,
+                f"세로 lag={lag} 자기상관이 너무 큽니다(타일 이음매 의심)",
+            )
+
+    def test_no_block_boundary_discontinuity(self):
+        """32px 블록 경계에서 평균 밝기가 계단처럼 튀지 않는지 확인한다."""
+        width, height = 256, 128
+        flat = Image.new("RGB", (width, height), (128, 128, 128))
+        out = pp.paper_grain(flat, strength=0.12, seed=7).convert("L")
+        px = pp._pixels(out)
+
+        # 세로 32px 블록별 평균이 전역 평균에서 크게 벗어나지 않아야 한다.
+        block = 32
+        means = []
+        for by in range(0, height, block):
+            acc = 0
+            count = 0
+            for y in range(by, min(by + block, height)):
+                for x in range(width):
+                    acc += px[y * width + x]
+                    count += 1
+            means.append(acc / count)
+        spread = max(means) - min(means)
+        self.assertLess(spread, 2.0, f"블록 평균 편차가 큽니다: {spread:.2f}")
+
 
 class PaletteQuantizeTests(unittest.TestCase):
     def test_deterministic(self):
