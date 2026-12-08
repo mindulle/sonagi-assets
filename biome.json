@@ -26,6 +26,7 @@
         "ignore": [
             "test_data/golden/baseline.json",
             "test_data/judgment/baseline.json",
+            "test_data/content/catalog-snapshot.json",
             "registry/*.json"
         ]
     }
