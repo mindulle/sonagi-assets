@@ -84,10 +84,7 @@ PHONE_RE = re.compile(r"(?<![\d-])(?:\+?\d{1,3}[- ]?)?(?:0\d{1,2})[- ]\d{3,4}[- 
 # QR 표식 — 이미지 자체는 디코드하지 않고, 라벨·주석에 남은 표식만 본다.
 QR_RE = re.compile(r"(?i)\bqr[-_ ]?code\b|\bqr\b")
 # SNS/메신저 핸들 — 플레이북이 금지하는 개인 채널.
-SNS_RE = re.compile(
-    r"(?i)\b(?:instagram|insta|twitter|x\.com|tiktok|facebook|fb\.com|linkedin|"
-    r"kakao(?:talk)?|telegram|discord|whatsapp|threads)\b"
-)
+SNS_RE = re.compile(r"(?i)\b(?:instagram|insta|twitter|x\.com|tiktok|facebook|fb\.com|linkedin|kakao(?:talk)?|telegram|discord|whatsapp|threads)\b")
 
 # base64/data URI는 알파벳에 `-`·`@`·`:`·`.`이 없어 위 패턴과 겹치지 않는다.
 # 그래도 긴 임베드를 먼저 걷어내 스캔 비용과 오탐을 함께 줄인다.
