@@ -34,6 +34,9 @@ cta: 컬렉션 보기
 
 - `---` 사이는 YAML frontmatter. `name`만 필수.
 - `dark: true`면 같은 스타일의 팔레트를 다크로 변환해 렌더한다(아래 "다크").
+- `surface_scope`·`svg_scope`(선택)는 표면 계약이다 — `client-bespoke`면 하우스
+  토큰·내부 ID·연락처 누출을, `diagrams_and_icons_only`면 큰 장식 SVG를 린트가
+  막는다(`PIPELINE.md` "표면 계약"). 선언하지 않으면 검사하지 않는다.
 - `## 타입`이 블록 하나. **파일에 적힌 순서가 그대로 화면 순서**가 된다.
 - `## ` 바깥의 문장은 오류다(조용히 무시하지 않는다).
 

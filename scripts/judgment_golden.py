@@ -140,6 +140,33 @@ def mut_stale_ruleset(root, manifest, meta):
     contract["ruleset_version"] = "0.0.0"
 
 
+def mut_surface_leak(root, manifest, meta):
+    """client-bespoke 표면에 하우스 토큰·내부 ID·연락처를 새게 한다."""
+    contract = manifest.setdefault("contract", {})
+    contract["surface_scope"] = "client-bespoke"
+    group = find_group(root, "hero")
+    target = first_text(group if group is not None else root)
+    if target is None:
+        raise SystemExit("surface-leak: text가 없습니다")
+    target.text = "MDS-123 · hi@example.com · --mds-color-accent"
+
+
+def mut_svg_illustration(root, manifest, meta):
+    """svg_scope=diagrams_and_icons_only에 라벨 없는 큰 장식 SVG를 넣는다."""
+    contract = manifest.setdefault("contract", {})
+    contract["svg_scope"] = "diagrams_and_icons_only"
+    group = find_group(root, "hero")
+    if group is None:
+        raise SystemExit("svg-illustration: hero 그룹이 없습니다")
+    shapes = "".join(f'<circle cx="{10 + i}" cy="10" r="4"/>' for i in range(20))
+    art = ET.SubElement(
+        group,
+        f"{{{SVG_NS}}}svg",
+        {"x": "0", "y": "0", "width": "600", "height": "400", "viewBox": "0 0 600 400"},
+    )
+    art.text = shapes
+
+
 MUTATIONS = {
     "squash": mut_squash,
     "overlap": mut_overlap,
@@ -149,6 +176,8 @@ MUTATIONS = {
     "overflow": mut_overflow,
     "drop-contract": mut_drop_contract,
     "stale-ruleset": mut_stale_ruleset,
+    "surface-leak": mut_surface_leak,
+    "svg-illustration": mut_svg_illustration,
 }
 
 

@@ -24,7 +24,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from contract import FIELDS as CONTRACT_FIELDS  # noqa: E402
+from contract import RECIPE_FIELDS  # noqa: E402
+from contract import validate as validate_contract
 
 BLOCK_TYPES = (
     "header",
@@ -92,9 +93,13 @@ def load(path):
     if contract is not None:
         if not isinstance(contract, dict):
             raise RecipeError(f"{path}: contract는 객체여야 합니다")
-        unknown = set(contract) - set(CONTRACT_FIELDS)
+        unknown = set(contract) - set(RECIPE_FIELDS)
         if unknown:
             raise RecipeError(f"{path}: contract에 알 수 없는 키 {sorted(unknown)}")
+        try:
+            validate_contract(contract, name=f"{path}: contract")
+        except ValueError as exc:
+            raise RecipeError(str(exc)) from exc
     return recipe, schema
 
 

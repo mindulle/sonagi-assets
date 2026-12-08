@@ -1,6 +1,6 @@
 {
     "schema": 1,
-    "ruleset_version": "1.0.0",
+    "ruleset_version": "1.1.0",
     "tokens_version": "76e2bfd81ba9",
     "cases": {
         "clean-desktop-light": {
@@ -11,7 +11,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "clean-mobile-dark": {
@@ -22,7 +22,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "brutalist@0588f96b469d",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-editorial-desktop-light": {
@@ -33,7 +33,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-brutalist-mobile-dark": {
@@ -44,7 +44,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "brutalist@0588f96b469d",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-poster-tablet-light": {
@@ -55,7 +55,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "poster@fec3e90ad981",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-minimal-desktop-light": {
@@ -66,7 +66,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "minimal@002d9d4fdb3c",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-minimal-mobile-light": {
@@ -77,7 +77,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "minimal@002d9d4fdb3c",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-swiss-desktop-dark": {
@@ -87,8 +87,8 @@
             "contract": {
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
-                "style_id": "swiss@10cfb1a1905d",
-                "ruleset_version": "1.0.0"
+                "style_id": "swiss@20373ce7284c",
+                "ruleset_version": "1.1.0"
             }
         },
         "good-etching-mobile-light": {
@@ -99,7 +99,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "etching@636cc0c1fa07",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "good-artnouveau-tablet-dark": {
@@ -109,8 +109,8 @@
             "contract": {
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
-                "style_id": "art-nouveau@105369d3cb00",
-                "ruleset_version": "1.0.0"
+                "style_id": "art-nouveau@c7c3ccc627e0",
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-squash": {
@@ -124,7 +124,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-overlap": {
@@ -137,7 +137,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-contrast": {
@@ -150,7 +150,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-missing-layer": {
@@ -163,7 +163,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-license": {
@@ -176,7 +176,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-overflow": {
@@ -189,7 +189,7 @@
                 "schema_version": 1,
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
-                "ruleset_version": "1.0.0"
+                "ruleset_version": "1.1.0"
             }
         },
         "bad-no-contract": {
@@ -211,6 +211,35 @@
                 "tokens_version": "76e2bfd81ba9",
                 "style_id": "editorial@6b6b1bac5733",
                 "ruleset_version": "0.0.0"
+            }
+        },
+        "bad-surface-leak": {
+            "expect": "fail",
+            "verdict": "fail",
+            "rules": [
+                "scope.surface_leak"
+            ],
+            "contract": {
+                "schema_version": 1,
+                "tokens_version": "76e2bfd81ba9",
+                "style_id": "editorial@6b6b1bac5733",
+                "ruleset_version": "1.1.0",
+                "surface_scope": "client-bespoke"
+            }
+        },
+        "bad-svg-illustration": {
+            "expect": "fail",
+            "verdict": "fail",
+            "rules": [
+                "block.overlap",
+                "scope.svg"
+            ],
+            "contract": {
+                "schema_version": 1,
+                "tokens_version": "76e2bfd81ba9",
+                "style_id": "editorial@6b6b1bac5733",
+                "ruleset_version": "1.1.0",
+                "svg_scope": "diagrams_and_icons_only"
             }
         }
     }

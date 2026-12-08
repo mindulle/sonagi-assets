@@ -1,0 +1,215 @@
+{
+    "schema": 1,
+    "source": "/srv/sonagi-assets/asset_hub.db",
+    "note": "check_content_catalog.py --update-snapshot 로 생성. 손으로 고치지 않는다.",
+    "items": [
+        {
+            "name": "a-dog-fight-rowlandson-1811-68643479",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "cc0",
+            "license_scope": "bundle",
+            "origin": "public-domain",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "abraham-recevant-agar-1367660",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "cc0",
+            "license_scope": "bundle",
+            "origin": "public-domain",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "ai-archive-drawer",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "generated",
+            "license_scope": "output",
+            "origin": "generated",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "ai-window-print",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "generated",
+            "license_scope": "output",
+            "origin": "generated",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "altshausen-1702-713494",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "cc0",
+            "license_scope": "bundle",
+            "origin": "public-domain",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "angelica-kauffman-self-portrait-etching--46884898",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "cc0",
+            "license_scope": "bundle",
+            "origin": "public-domain",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "archive-drawer",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "generated",
+            "license_scope": "output",
+            "origin": "generated",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "arrow-right",
+            "kind": "icon",
+            "kinds": [
+                "icon"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:icon"
+            ]
+        },
+        {
+            "name": "droplets",
+            "kind": "icon",
+            "kinds": [
+                "icon"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:icon"
+            ]
+        },
+        {
+            "name": "eye",
+            "kind": "icon",
+            "kinds": [
+                "icon"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:icon"
+            ]
+        },
+        {
+            "name": "float",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "cc0",
+            "license_scope": "bundle",
+            "origin": "public-domain",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "lock",
+            "kind": "icon",
+            "kinds": [
+                "icon"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:icon"
+            ]
+        },
+        {
+            "name": "open-vault",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:illustration"
+            ]
+        },
+        {
+            "name": "package",
+            "kind": "icon",
+            "kinds": [
+                "icon"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:icon"
+            ]
+        },
+        {
+            "name": "palette",
+            "kind": "icon",
+            "kinds": [
+                "icon"
+            ],
+            "license": "mit",
+            "license_scope": "bundle",
+            "origin": "open-source",
+            "tags": [
+                "kind:icon"
+            ]
+        },
+        {
+            "name": "window-print",
+            "kind": "illustration",
+            "kinds": [
+                "illustration"
+            ],
+            "license": "generated",
+            "license_scope": "output",
+            "origin": "generated",
+            "tags": [
+                "kind:illustration"
+            ]
+        }
+    ]
+}

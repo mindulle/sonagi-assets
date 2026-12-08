@@ -78,6 +78,25 @@ def split_front(text):
     return {}, lines, 1
 
 
+def check_front_meta(meta, report):
+    """frontmatter의 표면 계약 칸을 검사한다(선택 칸)."""
+    try:
+        import contract as contract_module
+    except ImportError:  # pragma: no cover - 스크립트 경로에 항상 있다
+        return
+    for key, validator in (
+        ("surface_scope", contract_module.validate_surface_scope),
+        ("svg_scope", contract_module.validate_svg_scope),
+    ):
+        value = meta.get(key)
+        if value is None:
+            continue
+        try:
+            validator(value, key)
+        except ValueError as exc:
+            report.error(1, str(exc))
+
+
 def split_sections(body, start, report):
     sections = []
     current = None
@@ -450,6 +469,7 @@ def check_assets(blocks, index, report):
 def parse(path, report):
     text = Path(path).read_text()
     meta, body, start = split_front(text)
+    check_front_meta(meta, report)
     sections = split_sections(body, start, report)
 
     blocks = []
@@ -482,7 +502,7 @@ def build_recipe(path, meta, blocks):
     canvas = meta.get("canvas") or {"width": 1440, "height": "auto"}
     if isinstance(canvas, int):
         canvas = {"width": canvas, "height": "auto"}
-    return {
+    recipe = {
         "name": name,
         "seed": meta.get("seed", 7),
         "theme": meta.get("theme", "editorial"),
@@ -494,6 +514,15 @@ def build_recipe(path, meta, blocks):
         },
         "blocks": blocks,
     }
+    # 표면 계약은 frontmatter에서 선언한다(선택). 렌더 매니페스트까지 그대로 실린다.
+    contract = {}
+    if meta.get("surface_scope") is not None:
+        contract["surface_scope"] = meta["surface_scope"]
+    if meta.get("svg_scope") is not None:
+        contract["svg_scope"] = meta["svg_scope"]
+    if contract:
+        recipe["contract"] = contract
+    return recipe
 
 
 def main():

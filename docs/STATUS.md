@@ -152,7 +152,7 @@ dist/
 - minimal muted #999999 → MDS neutral.500(#71717a). 2.85:1 → 4.83:1
 - 모바일 FAQ 답변·CTA 본문·피처 본문 줄바꿈. 판정 골든 16→18케이스(minimal 추가)
 - MDS 적용으로 editorial 판정이 WARN→PASS (eyebrow 3.03:1 → 5.18:1)
-- 명부 정합성: 29스타일 × 12블록 × 룰 1.0.0, 중복 `style_id` 0, 레시피 참조 오류 0
+- 명부 정합성: 29스타일 × 12블록 × 룰 1.1.0, 중복 `style_id` 0, 레시피 참조 오류 0
 - 결정 원장: contract·style_id·references 삼중 대조 통과, 자동 3건 + 사람 결정
 - L1 린트가 처음 찾은 부채 3건: 12px accent eyebrow AA 미달(3.03:1),
   모바일 hero 제목 미줄바꿈(+18~51px), 로고 워드마크 대비 3.34~4.12:1
@@ -224,16 +224,17 @@ python3 scripts/bundle_delivery.py --src dist --out delivery/<name> --name "<제
 | -------------------------------------------------------------- | --------------------------------------------- |
 | `styles/axes.json`                                             | 스타일 축 정의(팔레트·타이포·기하·레이아웃·장식) |
 | `scripts/render_recipe.py`                                     | 렌더러·스타일·다크 변환·매니페스트            |
-| `scripts/contract.py`                                          | 계약 헤더 4칸 생성·검사                        |
+| `scripts/contract.py`                                          | 계약 헤더 4칸 + 표면 계약 생성·검사           |
 | `scripts/build_registry.py`                                    | 명부 생성·정합성 검사(`registry/`)             |
 | `scripts/ledger.py`                                            | 결정 원장 생성·검사(`*.decisions.json`)        |
 | `scripts/compare_tokens.py`                                    | 두 토큰 저장소 역할별 ΔE 대조                  |
-| `scripts/lint_render.py`                                       | L1 기계 판정(대비·겹침·레이어·라이선스·계약)  |
+| `scripts/lint_render.py`                                       | L1 기계 판정(대비·겹침·레이어·라이선스·계약·표면) |
 | `scripts/judgment_golden.py`                                   | 판정 골든셋 16케이스 + mutation               |
-| `rules/ruleset.json`                                           | 판정 룰 정의(version 1.0.0)                   |
+| `rules/ruleset.json`                                           | 판정 룰 정의(version 1.1.0)                   |
 | `test_data/judgment/`                                          | clean.md · cases.json · baseline.json         |
 | `registry/`                                                     | 스타일·블록·룰 명부(생성물, `--check`로 검증)  |
 | `scripts/import_content.py`                                    | content.md → recipe + 검증                    |
+| `scripts/check_content_catalog.py`                             | content ↔ catalog 정합성(#47)                 |
 | `scripts/export_recipe.py`                                     | PDF·PNG·WebP + 라이선스 게이트                |
 | `scripts/render_lockup.py`                                     | 락업·변형 시트(스펙 JSON → SVG + 대비 검사)   |
 | `scripts/render_spec.py`                                       | 규격 도해(클리어 스페이스·작도·최소 크기)     |

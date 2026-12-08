@@ -40,6 +40,13 @@ jobs:
                   diff -u /tmp/golden-a.json /tmp/golden-b.json
             - name: 블록 겹침 검수
               run: python3 scripts/check_gaps.py out/golden --recursive
+            - name: content ↔ catalog 정합성 (sonagi-graph#47)
+              run: |
+                  # 커밋된 스냅숏으로 검사한다 — CI에는 devops 카탈로그가 없다.
+                  # 새 content가 카탈로그에 없는 illustration을 참조하면 여기서 실패한다.
+                  # scope=output 경고는 결과물 전용 생성 자산이라 정상이다(--strict 금지).
+                  python3 scripts/check_content_catalog.py --content content \
+                    --catalog test_data/content/catalog-snapshot.json
             - name: 락업 시트
               run: |
                   python3 scripts/render_lockup.py --spec test_data/identity/lockup.json \
