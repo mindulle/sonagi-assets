@@ -2186,6 +2186,18 @@ def main():
         choices=("tile", "line"),
         help="배경 패턴: tile=SVG pattern(작음, Figma는 버림) · line=선 그리드(큼, Figma 안전)",
     )
+    ap.add_argument(
+        "--surface-scope",
+        default=None,
+        choices=("internal", "client-bespoke"),
+        help="표면 계약: 내부 생태계(internal) 또는 고객 맞춤(client-bespoke). 레시피 값을 덮어쓴다",
+    )
+    ap.add_argument(
+        "--svg-scope",
+        default=None,
+        choices=("diagrams_and_icons_only",),
+        help="SVG 범위: 도해·아이콘만. 레시피 값을 덮어쓴다",
+    )
     args = ap.parse_args()
 
     try:
@@ -2198,6 +2210,11 @@ def main():
         contract.validate(recipe.get("contract"), name=f"{args.recipe}: contract")
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
+    scopes = contract.scope_fields(recipe)
+    if args.surface_scope:
+        scopes["surface_scope"] = args.surface_scope
+    if args.svg_scope:
+        scopes["svg_scope"] = args.svg_scope
     catalog = json.loads(Path(args.catalog).read_text())
     tokens = json.loads(Path(args.tokens).read_text())
 
@@ -2330,7 +2347,12 @@ def main():
         return hashlib.sha256(_P(path).read_bytes()).hexdigest() if path and _P(path).is_file() else ""
 
     manifest = {
-        "contract": contract.stamp(style, args.tokens),
+        "contract": contract.stamp(
+            style,
+            args.tokens,
+            surface_scope=scopes.get("surface_scope"),
+            svg_scope=scopes.get("svg_scope"),
+        ),
         "recipe": recipe.get("name"),
         "inputs": {
             "recipe": file_hash(args.recipe),

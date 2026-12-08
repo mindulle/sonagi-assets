@@ -1,6 +1,6 @@
 {
     "schema": 1,
-    "ruleset_version": "1.0.0",
+    "ruleset_version": "1.1.0",
     "rules": [
         {
             "id": "canvas.size",
@@ -41,7 +41,15 @@
         {
             "id": "contract.stale",
             "severity": "warn"
+        },
+        {
+            "id": "scope.surface_leak",
+            "severity": "fail"
+        },
+        {
+            "id": "scope.svg",
+            "severity": "fail"
         }
     ],
-    "sha256": "a17bd3badf4e"
+    "sha256": "bb3c185477f7"
 }

@@ -12,6 +12,26 @@
 1. 태그 `artwork_type:line_art` / `artwork_type:dense_photo`
 2. `annotation` JSON의 `artwork_type` + `material`(분류 근거)
 
+## 생성 자산 provenance 강제
+
+`origin == "generated"`인 래스터는 **출처 계보**가 남지 않으면 등록하지 않는다.
+재현·고지·AI 공개 의무를 입증할 수 없는 생성물은 팩에 넣으면 안 되기 때문이다.
+
+필수 칸(annotation `provenance`):
+
+| 칸 | 값 | 왜 |
+| --- | --- | --- |
+| `origin` | `generated` | 파생 경로 단일 출처 |
+| `preset` | 하이브리드 프리셋 이름 | 어떤 레시피로 만들었나 |
+| `checkpoint` | 모델 체크포인트 | 같은 모델·버전 재현 |
+| `lora` | LoRA 슬롯(없으면 `none`) | 파인튜닝 계보 |
+| `control_type` | ControlNet 타입(tile/depth/canny/lineart) | 구조 조건 |
+| `seed` | 시드/요청 ID | 결정론 재현 |
+| `ai_disclosure` | 고지 문구 | 플랫폼 AI 고지 |
+
+비생성 자산은 지금처럼 `generator` 메타가 선택이다(하위 호환) — 필수 칸 검사는
+`origin == "generated"`에만 적용한다.
+
 사용::
 
     sudo python3 import_image_pack.py --db /srv/sonagi-assets/asset_hub.db \\
@@ -35,6 +55,10 @@ from PIL import Image
 EXTS = (".jpg", ".jpeg", ".png")
 THUMB = 360
 ARTWORK_PREFIX = "artwork_type:"
+
+# 생성 자산 provenance — 이 칸들이 비면 등록을 거부한다.
+PROVENANCE_FIELDS = ("origin", "preset", "checkpoint", "lora", "control_type", "seed", "ai_disclosure")
+AI_DISCLOSURE_DEFAULT = "AI 생성 이미지 · 사용 모델·프리셋·시드를 함께 기록합니다."
 
 
 def load_meta(path):
@@ -76,6 +100,9 @@ def build_annotation(stem, args, per_file, material=None):
 
     `origin:generated`가 아니어도 artwork_type은 항상 기록한다. 그래야
     레이아웃 매칭(린트)이 소재를 근거로 판정할 수 있다.
+
+    생성물이면 `provenance` 블록을 함께 넣는다. 필수 칸이 비면
+    `resolve_provenance`가 먼저 SystemExit로 멈춘다(여기 오지 않는다).
     """
     entry = per_file.get(stem) or {}
     payload = {}
@@ -89,6 +116,7 @@ def build_annotation(stem, args, per_file, material=None):
             or args.generated_at
             or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         }
+        payload["provenance"] = resolve_provenance(entry, args)
     if material:
         payload["artwork_type"] = material["artwork_type"]
         payload["artwork_type_source"] = material["source"]
@@ -104,6 +132,53 @@ def build_annotation(stem, args, per_file, material=None):
 
 def artwork_tag(material):
     return f"{ARTWORK_PREFIX}{material['artwork_type']}"
+
+
+class ProvenanceError(SystemExit):
+    """생성 자산 provenance가 불완전할 때. argparse 오류처럼 즉시 멈춘다."""
+
+
+def missing_provenance(provenance, origin):
+    """비어 있는 필수 provenance 칸을 돌려준다(비생성 자산은 빈 목록)."""
+    if origin != "generated":
+        return []
+    return [field for field in PROVENANCE_FIELDS if not (provenance or {}).get(field)]
+
+
+def resolve_provenance(entry, args):
+    """생성 자산 계보를 meta > CLI 순서로 모아 검증한다.
+
+    필수 칸이 하나라도 비면 `ProvenanceError`로 멈춘다 — 조용히 빠진 계보를
+    만들지 않는다. `lora`/`control_type`은 '없음'을 뜻하는 명시값(`none`)을
+    허용하되 빈 문자열은 빈 칸으로 본다(실수로 빠뜨린 것과 구분).
+    """
+    entry = entry or {}
+    meta = entry.get("provenance") if isinstance(entry.get("provenance"), dict) else {}
+
+    def pick(*keys, default=None):
+        for key in keys:
+            for source in (meta, entry, vars(args)):
+                if isinstance(source, dict) and source.get(key) not in (None, ""):
+                    return source.get(key)
+        return default
+
+    provenance = {
+        "origin": "generated",
+        "preset": pick("preset"),
+        "checkpoint": pick("checkpoint"),
+        "lora": pick("lora", default="none"),
+        "control_type": pick("control_type"),
+        "seed": pick("seed"),
+        "ai_disclosure": pick("ai_disclosure", default=AI_DISCLOSURE_DEFAULT),
+    }
+    missing = missing_provenance(provenance, args.origin)
+    if missing:
+        raise ProvenanceError(
+            "생성 자산 provenance가 불완전합니다: "
+            f"{', '.join(missing)} — --preset/--checkpoint/--control-type(=tile|depth|canny|lineart)와 "
+            "--seed, --meta-json의 provenance를 채우세요"
+        )
+    return provenance
 
 
 def material_tags_for(path, args, material):
@@ -154,6 +229,17 @@ def main():
     ap.add_argument("--seed", default=None, help="생성 시드/요청 ID")
     ap.add_argument("--generated-at", default=None, help="생성 시각(ISO). 없으면 현재 시각")
     ap.add_argument("--meta-json", default=None, help='파일별 생성 메타데이터 JSON ({"이름": {...}})')
+    # 생성 자산 provenance — origin=generated일 때 필수.
+    ap.add_argument("--preset", default=None, help="생성 프리셋(예: b2b-tech-object)")
+    ap.add_argument("--checkpoint", default=None, help="모델 체크포인트(예: ZavyChromaXL v8.0)")
+    ap.add_argument("--lora", default=None, help="LoRA 슬롯(없으면 none)")
+    ap.add_argument(
+        "--control-type",
+        default=None,
+        choices=("tile", "depth", "canny", "lineart", "none"),
+        help="ControlNet 구조 조건",
+    )
+    ap.add_argument("--ai-disclosure", default=None, help="AI 고지 문구(기본값 사용 가능)")
     ap.add_argument(
         "--artwork-type",
         default=None,
@@ -167,11 +253,24 @@ def main():
     library = Path(args.library_root)
     images = library / "Design.library" / "images"
     thumbs = library / "thumbnails"
-    images.mkdir(parents=True, exist_ok=True)
-    thumbs.mkdir(parents=True, exist_ok=True)
 
     files = sorted(p for p in src.iterdir() if p.suffix.lower() in EXTS)
     per_file = load_meta(args.meta_json)
+    # 생성물은 쓰기 전에 계보를 먼저 검증한다 — 백업·복사 후에 멈추면 반쯤 등록된다.
+    if args.origin == "generated":
+        problems = []
+        for path in files:
+            entry = per_file.get(path.stem) or {}
+            try:
+                resolve_provenance(entry, args)
+            except ProvenanceError as exc:
+                problems.append(f"{path.stem}: {exc}")
+        if problems:
+            raise ProvenanceError("\n".join(problems))
+
+    images.mkdir(parents=True, exist_ok=True)
+    thumbs.mkdir(parents=True, exist_ok=True)
+
     conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     existing = {r[0] for r in conn.execute("select name from items where tags like ?", (f"%set:{args.pack}%",))}
     conn.close()

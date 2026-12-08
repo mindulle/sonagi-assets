@@ -18,6 +18,11 @@
 | `license.scope`  | blocked 자산 · license_ok=false              |
 | `image.layout_match` | 선화(line_art)를 풀블리드 배경에 깐 경우     |
 | `contract.present` / `.stale` | 계약 헤더 4칸과 룰셋 최신도     |
+| `scope.surface_leak` | client-bespoke 표면의 하우스/연락처 누출   |
+| `scope.svg`      | diagrams_and_icons_only SVG 범위 위반         |
+
+표면 계약(`surface_scope`·`svg_scope`)은 매니페스트 `contract` 블록에서 읽고,
+없으면 룰을 건너뛴다(하위 호환). 레시피가 선언하면 `contract.stamp()`가 실어 보낸다.
 
 사용::
 
@@ -40,7 +45,19 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_gaps import BLOCKS, bounds  # noqa: E402
-from contract import FIELDS, RULESET, ruleset_version  # noqa: E402
+from contract import (  # noqa: E402
+    FIELDS,
+    RULESET,
+    SURFACE_CLIENT_BESPOKE,
+    SVG_DIAGRAMS_AND_ICONS,
+    describe_leaks,
+    leak_findings,
+    ruleset_version,
+    svg_has_text,
+    svg_root_size,
+    svg_scope_verdict,
+    svg_shape_count,
+)
 
 NUM = re.compile(r"-?\d+(?:\.\d+)?")
 HEX = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
@@ -316,6 +333,56 @@ def _layout_mismatch_detail(hero_layout, artwork_type, allowed=None):
     )
 
 
+# 사진/도판 슬롯 그룹 이름. 이 안에 벡터 `<svg>`를 넣으면 실제 사진을 대신한 것이다.
+# `hero`는 블록 그룹 이름이라 제외한다 — 히어로 안의 4단계 도해는 정당하다.
+# 사진 슬롯은 `illo-*`/`photo-*`/`product-*`/`space-*`처럼 자산이 놓이는 그룹이다.
+PHOTO_SLOT_RE = re.compile(r"(?:^|[-_])(?:illo|photo|product|space)(?:[-_]|$)", re.IGNORECASE)
+
+
+def svg_scope_violations(root) -> list[str]:
+    """`diagrams_and_icons_only` 위반 목록.
+
+    판정 대상은 **중첩 `<svg>`**(페이지에 박힌 자산)다. 페이지 캔버스 자체는
+    당연히 크므로 보지 않는다 — 다만 블록 레이어가 없는 단독 SVG(자산 파일)는
+    그 자체를 판정한다.
+
+    - 큰 장식·삽화(`blocker`): 라벨 없는 240×180+ SVG 또는 프리미티브 12개 초과
+    - 사진 슬롯 안 SVG: `illo-*`/`photo-*`/`hero` 그룹에 벡터를 넣은 경우
+      (아이콘 크기는 예외 — 작은 UI 글리프는 사진이 아니다)
+    """
+
+    def local(tag):
+        return tag.split("}")[-1]
+
+    is_page = any(el.tag.split("}")[-1] == "g" and el.get("id") in BLOCKS for el in root)
+    violations = []
+
+    def judge(el, ancestor_ids):
+        width, height = svg_root_size(el)
+        kind, reason = svg_scope_verdict(width, height, svg_shape_count(el), svg_has_text(el))
+        if kind == "blocker":
+            violations.append(reason)
+            return
+        if kind == "icon":
+            return
+        slot = next((ident for ident in ancestor_ids if PHOTO_SLOT_RE.search(ident)), None)
+        if slot:
+            violations.append(f"사진 슬롯 '{slot}' 안에 SVG({reason}) — 실제 사진·래스터 자산을 쓰세요")
+
+    def walk(el, ancestor_ids):
+        tag = local(el.tag)
+        ids = ancestor_ids
+        if tag == "g" and el.get("id"):
+            ids = ancestor_ids + [el.get("id")]
+        if tag == "svg" and (el is not root or not is_page):
+            judge(el, ids)
+        for child in el:
+            walk(child, ids)
+
+    walk(root, [])
+    return violations
+
+
 def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
     ruleset = ruleset or json.loads(RULESET.read_text())
     lint_state = Lint(ruleset)
@@ -484,6 +551,31 @@ def lint(svg_path, manifest_path=None, tokens_path=None, ruleset=None):
             _layout_mismatch_detail(hero_layout, artwork_type),
             severity=lint_state.param("image.layout_match", "severity", "fail"),
         )
+
+    # 10. 표면 계약 — client-bespoke 누출 (scope.surface_leak)
+    # 하우스 토큰·내부 티켓 ID·연락처/URL/QR/SNS는 외부 제출물에 새면 계약 위반이다.
+    surface_scope = contract.get("surface_scope")
+    if surface_scope == SURFACE_CLIENT_BESPOKE:
+        leaks = leak_findings(svg_path.read_text())
+        if leaks:
+            lint_state.add(
+                "scope.surface_leak",
+                f"client-bespoke 누출 {len(leaks)}건: {describe_leaks(leaks)}",
+                count=len(leaks),
+                severity=lint_state.param("scope.surface_leak", "severity", "fail"),
+            )
+
+    # 11. svg_scope — diagrams_and_icons_only (scope.svg)
+    # 코드/LLM이 그린 큰 장식·삽화 SVG와 사진 슬롯 안 SVG를 잡는다.
+    if contract.get("svg_scope") == SVG_DIAGRAMS_AND_ICONS:
+        violations = svg_scope_violations(root)
+        if violations:
+            lint_state.add(
+                "scope.svg",
+                "; ".join(violations[:4]),
+                count=len(violations),
+                severity=lint_state.param("scope.svg", "severity", "fail"),
+            )
 
     verdict = "pass"
     for finding in lint_state.findings:

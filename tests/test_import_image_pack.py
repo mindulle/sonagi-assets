@@ -188,8 +188,25 @@ class ImportImagePackArtworkTypeTests(unittest.TestCase):
         2단계 파일럿에서 `datetime.datetime.now(datetime.UTC)`가 3.10에서
         `AttributeError: module 'datetime' has no attribute 'UTC'`로 터졌다.
         기본 경로가 `datetime.timezone.utc`를 쓰는지 실제 CLI 실행으로 고정한다.
+
+        Batch 2A부터 `origin=generated`는 provenance(preset·checkpoint·
+        control_type·seed)가 필수라, 이 케이스도 그 칸을 함께 넘긴다.
         """
-        summary = run_import(self.db, self.library, self.src, "--origin", "generated")
+        summary = run_import(
+            self.db,
+            self.library,
+            self.src,
+            "--origin",
+            "generated",
+            "--preset",
+            "editorial-brand",
+            "--checkpoint",
+            "ZavyChromaXL v8.0",
+            "--control-type",
+            "lineart",
+            "--seed",
+            "1",
+        )
         self.assertEqual(summary["created"], 2)
         rows = {row["name"]: row for row in fetch(self.db)}
         for row in rows.values():
@@ -198,6 +215,7 @@ class ImportImagePackArtworkTypeTests(unittest.TestCase):
             # ISO8601 + UTC 오프셋(+00:00). 로컬 naive 시간이면 실패한다.
             self.assertTrue(stamp.endswith("+00:00"), stamp)
             self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$")
+            self.assertEqual(annotation["provenance"]["seed"], "1")
 
 
 if __name__ == "__main__":

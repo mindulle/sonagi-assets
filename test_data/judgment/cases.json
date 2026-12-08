@@ -157,6 +157,24 @@
             "theme": "light",
             "mutations": ["stale-ruleset"],
             "expect": "warn"
+        },
+        {
+            "id": "bad-surface-leak",
+            "style": "editorial",
+            "breakpoint": "desktop",
+            "theme": "light",
+            "mutations": ["surface-leak"],
+            "expect": "fail",
+            "note": "Batch 2A — client-bespoke 표면에 하우스 토큰·내부 ID·연락처 누출"
+        },
+        {
+            "id": "bad-svg-illustration",
+            "style": "editorial",
+            "breakpoint": "desktop",
+            "theme": "light",
+            "mutations": ["svg-illustration"],
+            "expect": "fail",
+            "note": "Batch 2A — diagrams_and_icons_only에 라벨 없는 큰 장식 SVG"
         }
     ]
 }

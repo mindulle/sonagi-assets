@@ -449,7 +449,7 @@ done
         "schema_version": 1,
         "tokens_version": "e6f5ad880d19",
         "style_id": "editorial@6b6b1bac5733",
-        "ruleset_version": "1.0.0"
+        "ruleset_version": "1.1.0"
     },
     "recipe": "landing-hero",
     "seed": 7,
@@ -487,6 +487,60 @@ python3 scripts/contract.py --style styles/editorial.json
 레시피는 `contract.schema_version`만 선언할 수 있다(값은 렌더 시점에 다시 계산).
 `--update`로 골든을 갱신할 때 42렌더 전부가 `manifest`만 바뀌고 `0px`면,
 헤더 추가가 시각을 건드리지 않았다는 증거다.
+
+### 표면 계약(surface contract) — `surface_scope` · `svg_scope`
+
+핵심 4칸은 그대로 두고, 산출물이 **어느 표면을 향하는지**를 선택 칸으로 얹는다.
+선언하지 않으면 지금까지처럼 `internal`로 본다(하위 호환 — 기존 산출물 회귀 없음).
+
+| 칸 | 값 | 뜻 |
+| --- | --- | --- |
+| `surface_scope` | `internal` \| `client-bespoke` | 사내 생태계용 / 고객 맞춤(외부 제출) |
+| `svg_scope` | `diagrams_and_icons_only` | SVG는 도해·아이콘만 |
+
+선언 경로는 셋 중 아무거나 된다 — `content.md` frontmatter, 레시피 `contract` 블록,
+렌더 CLI. 값은 `contract.stamp()`를 거쳐 매니페스트까지 그대로 실린다.
+
+```bash
+# content.md
+---
+name: oil-change
+surface_scope: client-bespoke
+svg_scope: diagrams_and_icons_only
+---
+
+# 레시피
+{"contract": {"surface_scope": "client-bespoke"}}
+
+# 렌더 CLI
+python3 scripts/render_recipe.py --surface-scope client-bespoke --svg-scope diagrams_and_icons_only ...
+```
+
+`lint_render.py`가 두 룰로 판정한다.
+
+| 룰 | 언제 | 무엇을 |
+| --- | --- | --- |
+| `scope.surface_leak` | `surface_scope == client-bespoke` | 하우스 토큰(`--mds-*`)·내부 티켓 ID(`MDS-`/`GRAPH-`)·이메일·전화·외부 URL·`sonagi.space`·QR·SNS가 SVG 표면에 새면 **FAIL** (`CONTEST_PLAYBOOK` §1·§5) |
+| `scope.svg` | `svg_scope == diagrams_and_icons_only` | 아이콘(`<= 64px`)·라벨 도해(`<= 8` 프리미티브)는 허용. 라벨 없는 큰 장식 SVG(가로 `>= 240` 또는 세로 `>= 180`이고 프리미티브 `> 12`)와 사진 슬롯(`illo-*`/`photo-*`/`product-*`/`space-*`) 안 벡터는 **FAIL** |
+
+`internal` 표면은 `--mds-*` 토큰·내부 ID가 정상이므로 아무것도 잡지 않는다.
+
+## content ↔ catalog 정합성 (`sonagi-graph#47`)
+
+content 파일이 카탈로그에 없는 illustration ID를 참조하면 `craft_node`가 임포트
+단계에서 죽었다. CI에는 devops 카탈로그(15k 항목)가 없으므로, **참조된 이름만
+남긴 슬림 스냅숏**을 커밋해 결정론으로 검사한다.
+
+```bash
+# 스냅숏 갱신(실제 카탈로그가 바뀌었을 때만)
+python3 scripts/check_content_catalog.py --content content \
+  --catalog /srv/sonagi-assets/catalog/catalog.json \
+  --update-snapshot test_data/content/catalog-snapshot.json
+
+# 검사(CI) — 없는 이름은 오류, scope=output|blocked는 경고
+python3 scripts/check_content_catalog.py --content content \
+  --catalog test_data/content/catalog-snapshot.json
+```
 
 ## 명부(registry)
 
@@ -543,7 +597,7 @@ python3 scripts/build_registry.py --check  # 커밋된 명부와 현재 파일 �
 ```
 SVG + manifest ──▶ lint_render.py ──▶ {verdict, findings, ruleset_version}
                         │
-        rules/ruleset.json (판 1.0.0)
+        rules/ruleset.json (판 1.1.0)
         canvas.size · canvas.squash · block.overlap · layer.required
         text.contrast(floor 3.0 fail / AA 4.5 warn) · text.overflow
         license.scope · contract.present · contract.stale
@@ -650,8 +704,29 @@ python3 scripts/ledger.py --check out/x.decisions.json --manifest out/x.manifest
 ```bash
 # AI 생성 자산을 등록할 때
 sudo python3 scripts/import_image_pack.py ... \
-  --origin generated --license generated --apply
+  --origin generated --license generated \
+  --preset b2b-tech-object --checkpoint "ZavyChromaXL v8.0" \
+  --control-type depth --seed 424242 --apply
 ```
+
+### 생성 provenance (필수)
+
+`--origin generated`는 **계보가 없으면 등록 전에 멈춘다**. 재현·고지·AI 공개를
+입증할 수 없는 생성물이 조용히 팩에 들어가는 일을 막는다. 필수 칸은
+`preset`·`checkpoint`·`control_type`·`seed`이고, `lora`(없으면 `none`)와
+`ai_disclosure`(기본 문구 있음)가 함께 남는다.
+
+| 칸 | CLI | meta-json |
+| --- | --- | --- |
+| `preset` | `--preset` | `provenance.preset` |
+| `checkpoint` | `--checkpoint` | `provenance.checkpoint` |
+| `lora` | `--lora` (기본 `none`) | `provenance.lora` |
+| `control_type` | `--control-type` (`tile`/`depth`/`canny`/`lineart`/`none`) | `provenance.control_type` |
+| `seed` | `--seed` | `provenance.seed` |
+| `ai_disclosure` | `--ai-disclosure` (기본 문구) | `provenance.ai_disclosure` |
+
+비생성 자산(open-source·public-domain 등)은 지금처럼 `generator` 메타가 선택이며,
+provenance 블록을 넣지 않는다(하위 호환).
 
 ### 생성 메타데이터
 
@@ -673,7 +748,15 @@ sudo python3 scripts/import_image_pack.py ... --origin generated \
     "ai-archive-drawer": {
         "model": "gemini-3.1-flash-image",
         "prompt": "flat vector editorial illustration, wooden archive drawer ...",
-        "generated_at": "2026-11-22T18:13:00Z"
+        "generated_at": "2026-11-22T18:13:00Z",
+        "provenance": {
+            "preset": "editorial-brand",
+            "checkpoint": "ZavyChromaXL v8.0",
+            "lora": "editorial-bw",
+            "control_type": "lineart",
+            "seed": "424242",
+            "ai_disclosure": "AI 생성 이미지 · 사용 모델·프리셋·시드를 함께 기록합니다."
+        }
     }
 }
 ```

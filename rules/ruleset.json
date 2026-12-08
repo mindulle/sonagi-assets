@@ -1,5 +1,5 @@
 {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "렌더 산출물 L1 기계 판정 룰셋. 결정론적이며 LLM을 쓰지 않는다. 값을 바꾸면 반드시 version을 올리고 python3 scripts/judgment_golden.py --update 로 판정 기준선을 갱신한다.",
     "rules": [
         {
@@ -66,6 +66,21 @@
             "id": "contract.stale",
             "severity": "warn",
             "description": "산출물의 ruleset_version이 현재 룰셋과 다른가(재판정 필요)"
+        },
+        {
+            "id": "scope.surface_leak",
+            "severity": "fail",
+            "description": "surface_scope=client-bespoke 산출물에 하우스 토큰(--mds-*)·내부 티켓 ID(MDS-/GRAPH-)·연락처·외부 URL·QR·SNS가 새지 않았는가 (CONTEST_PLAYBOOK §1·§5)"
+        },
+        {
+            "id": "scope.svg",
+            "severity": "fail",
+            "icon_max_px": 64,
+            "diagram_max_nodes": 8,
+            "large_width_px": 240,
+            "large_height_px": 180,
+            "large_shapes": 12,
+            "description": "svg_scope=diagrams_and_icons_only 산출물의 SVG가 아이콘(<=64px)·라벨 도해(<=8 프리미티브)이거나, 큰 삽화·사진 슬롯 내 SVG가 아닌가"
         }
     ]
 }

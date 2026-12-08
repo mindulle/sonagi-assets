@@ -7,11 +7,11 @@
     ],
     "style_count": 29,
     "block_count": 12,
-    "ruleset_version": "1.0.0",
+    "ruleset_version": "1.1.0",
     "sections": {
         "styles.json": "78d8f5ab8cc3",
         "blocks.json": "4024e65d5327",
-        "rules.json": "53cf2d84b035"
+        "rules.json": "b47ab1f7cca1"
     },
     "duplicate_style_ids": {},
     "recipes": {
