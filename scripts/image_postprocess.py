@@ -34,11 +34,32 @@ import random
 from pathlib import Path
 
 try:
-    from PIL import Image, ImageFilter, ImageOps
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 except ImportError as exc:  # pragma: no cover - CI는 pillow를 설치한다
     raise SystemExit("image_postprocess.py에는 Pillow가 필요합니다: pip install pillow") from exc
 
 DEFAULT_SEED = 7
+
+TONE_MATCH_PALETTES: dict[str, dict[str, object]] = {
+    "mds-core-light": {
+        "paper": "#fbfbfa",
+        "ink": "#18181b",
+        "accent": "#9e5a03",
+        "saturation": 0.88,
+        "warmth": 0.06,
+        "strength": 0.65,
+        "accent_tint": 0.06,
+    },
+    "mds-core-dark": {
+        "paper": "#18181b",
+        "ink": "#fbfbfa",
+        "accent": "#d97706",
+        "saturation": 0.90,
+        "warmth": 0.04,
+        "strength": 0.55,
+        "accent_tint": 0.05,
+    },
+}
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -234,27 +255,133 @@ def smart_crop(
     return image.crop(box)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="§11 래스터 후처리 4종")
+def _parse_hex_color(color: str | tuple[int, int, int]) -> tuple[int, int, int]:
+    """Parse '#rrggbb', 'rrggbb', or an RGB 3-tuple into clamped (r, g, b)."""
+    if isinstance(color, tuple):
+        if len(color) != 3:
+            raise ValueError("RGB 색상은 3개 요소여야 합니다")
+        return tuple(int(_clamp(c, 0, 255)) for c in color)
+    text = str(color).strip().lstrip("#")
+    if len(text) == 3:
+        text = "".join(ch * 2 for ch in text)
+    if len(text) != 6:
+        raise ValueError(f"유효하지 않은 hex 색상입니다: {color!r}")
+    try:
+        return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+    except ValueError as exc:
+        raise ValueError(f"유효하지 않은 hex 색상입니다: {color!r}") from exc
+
+
+def tone_match(
+    image: Image.Image,
+    palette: str = "mds-core-light",
+    *,
+    paper: str | tuple[int, int, int] | None = None,
+    ink: str | tuple[int, int, int] | None = None,
+    accent: str | tuple[int, int, int] | None = None,
+    saturation: float | None = None,
+    warmth: float | None = None,
+    strength: float | None = None,
+    accent_tint: float | None = None,
+) -> Image.Image:
+    """에디토리얼 사진·래스터를 목표 지류/잉크/강조 톤에 결정론적으로 맞춘다.
+
+    `palette="mds-core-light"` 기본값은 지류 `#fbfbfa`, 잉크 `#18181b`,
+    강조 `#9e5a03`, 채도 `0.88`, 온기 `0.06`을 사용해 MDS Core Light 지면에
+    자연스럽게 어우러지게 한다. 개별 인자로 어느 항목이든 덮어쓸 수 있다.
+    """
+    if palette not in TONE_MATCH_PALETTES:
+        raise ValueError(f"알 수 없는 palette입니다: {palette!r} (지원: {', '.join(TONE_MATCH_PALETTES)})")
+
+    preset = TONE_MATCH_PALETTES[palette]
+    paper_rgb = _parse_hex_color(preset["paper"] if paper is None else paper)  # type: ignore[arg-type]
+    ink_rgb = _parse_hex_color(preset["ink"] if ink is None else ink)  # type: ignore[arg-type]
+    accent_rgb = _parse_hex_color(preset["accent"] if accent is None else accent)  # type: ignore[arg-type]
+    sat = float(preset["saturation"] if saturation is None else saturation)
+    warm = float(preset["warmth"] if warmth is None else warmth)
+    mix = float(preset["strength"] if strength is None else strength)
+    acc_mix = float(preset["accent_tint"] if accent_tint is None else accent_tint)
+
+    if sat < 0.0:
+        raise ValueError("saturation은 0 이상이어야 합니다")
+    if not -1.0 <= warm <= 1.0:
+        raise ValueError("warmth는 -1~1 사이여야 합니다")
+    if not 0.0 <= mix <= 1.0:
+        raise ValueError("strength는 0~1 사이여야 합니다")
+    if not 0.0 <= acc_mix <= 1.0:
+        raise ValueError("accent_tint는 0~1 사이여야 합니다")
+
+    rgb = _as_rgb(image)
+    if mix == 0.0 and sat == 1.0 and warm == 0.0 and acc_mix == 0.0:
+        return rgb.copy()
+
+    out = ImageEnhance.Color(rgb).enhance(sat) if sat != 1.0 else rgb.copy()
+
+    # 채널별 LUT: 온기 이동 + 잉크/지류 끝점 매핑 + 미세 강조 중조 보정
+    warm_deltas = (20.0 * warm, 6.0 * warm, -20.0 * warm)
+    luts: list[list[int]] = []
+    for ch in range(3):
+        delta = warm_deltas[ch]
+        low_c = ink_rgb[ch]
+        high_c = paper_rgb[ch]
+        acc_c = accent_rgb[ch]
+        lut: list[int] = []
+        for v in range(256):
+            warmed = _clamp(v + delta, 0.0, 255.0)
+            t = warmed / 255.0
+            mapped = low_c + (high_c - low_c) * t
+            if acc_mix > 0.0:
+                mid = 4.0 * t * (1.0 - t)
+                mapped = mapped * (1.0 - acc_mix * mid) + acc_c * (acc_mix * mid)
+            blended = warmed * (1.0 - mix) + mapped * mix
+            lut.append(int(round(_clamp(blended, 0.0, 255.0))))
+        luts.append(lut)
+
+    r_band, g_band, b_band = out.split()
+    return Image.merge("RGB", (r_band.point(luts[0]), g_band.point(luts[1]), b_band.point(luts[2])))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="§11 래스터 후처리 5종")
     ap.add_argument("input")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--op", choices=("grain", "quantize", "scrim", "crop"), required=True)
+    ap.add_argument("--op", choices=("grain", "quantize", "scrim", "crop", "tone-match"), required=True)
     ap.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    ap.add_argument("--strength", type=float, default=0.06)
+    ap.add_argument("--strength", type=float, default=None, help="grain(기본 0.06) 또는 tone-match(기본 팔레트 값) 강도")
     ap.add_argument("--colors", type=int, default=8)
     ap.add_argument("--alpha", type=float, default=0.45)
     ap.add_argument("--direction", default="bottom")
     ap.add_argument("--aspect", type=float, default=16 / 9)
     ap.add_argument("--focal", default=None, help="fx,fy (0~1)")
-    args = ap.parse_args()
+    ap.add_argument("--palette", choices=tuple(TONE_MATCH_PALETTES), default="mds-core-light")
+    ap.add_argument("--paper", default=None, help="목표 지류 hex 색 (예: #fbfbfa)")
+    ap.add_argument("--ink", default=None, help="목표 잉크 hex 색 (예: #18181b)")
+    ap.add_argument("--accent", default=None, help="목표 강조 hex 색 (예: #9e5a03)")
+    ap.add_argument("--saturation", type=float, default=None, help="채도 배율 (예: 0.88)")
+    ap.add_argument("--warmth", type=float, default=None, help="온기 이동 (-1~1)")
+    ap.add_argument("--accent-tint", type=float, default=None, help="중간 톤 강조 블렌드 (0~1)")
+    args = ap.parse_args(argv)
 
     image = Image.open(args.input)
     if args.op == "grain":
-        result = paper_grain(image, strength=args.strength, seed=args.seed)
+        strength = 0.06 if args.strength is None else args.strength
+        result = paper_grain(image, strength=strength, seed=args.seed)
     elif args.op == "quantize":
         result = palette_quantize(image, colors=args.colors)
     elif args.op == "scrim":
         result = contrast_scrim(image, alpha=args.alpha, direction=args.direction)
+    elif args.op == "tone-match":
+        result = tone_match(
+            image,
+            palette=args.palette,
+            paper=args.paper,
+            ink=args.ink,
+            accent=args.accent,
+            saturation=args.saturation,
+            warmth=args.warmth,
+            strength=args.strength,
+            accent_tint=args.accent_tint,
+        )
     else:
         focal = None
         if args.focal:

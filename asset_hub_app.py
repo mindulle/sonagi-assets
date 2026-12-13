@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import hmac
 import json
@@ -8,6 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional, Union
 
@@ -24,6 +26,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
 
 from scripts import asset_prefs, normalize_material_tags, reference_hub
+from scripts.data_paths import resolve_data_dir
 
 try:
     from PIL import Image
@@ -33,14 +36,19 @@ except ImportError:
     HAS_PIL = False
 
 # New Flat Cloud-Native Directory Structure
-LIBRARY_PATH = os.environ.get("GALLERY_LIBRARY_PATH", "/app/data")
+LIBRARY_PATH = str(resolve_data_dir())
 ORIGINALS_PATH = Path(LIBRARY_PATH) / "originals"
 THUMBNAILS_PATH = Path(LIBRARY_PATH) / "thumbnails"
 DB_PATH = os.environ.get("DB_PATH", "asset_hub.db")
 PREFS_JSONL_PATH = os.environ.get("ASSET_PREFS_JSONL_PATH", str(Path(LIBRARY_PATH) / "asset_prefs.jsonl"))
 
-ORIGINALS_PATH.mkdir(parents=True, exist_ok=True)
-THUMBNAILS_PATH.mkdir(parents=True, exist_ok=True)
+_initialized_dbs: set[str] = set()
+
+
+def ensure_dirs():
+    ORIGINALS_PATH.mkdir(parents=True, exist_ok=True)
+    THUMBNAILS_PATH.mkdir(parents=True, exist_ok=True)
+
 
 THUMBNAIL_SIZE = (256, 256)
 
@@ -94,8 +102,16 @@ def make_thumbnail(src_path: Path, dest_path: Path):
         shutil.copy2(src_path, dest_path)
 
 
+def _connect_db():
+    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def init_db():
-    conn = get_db()
+    conn = _connect_db()
     c = conn.cursor()
     c.execute("""CREATE TABLE IF NOT EXISTS items
                  (id TEXT PRIMARY KEY, name TEXT, ext TEXT, tags TEXT,
@@ -112,17 +128,25 @@ def init_db():
     reference_hub.init_reference_schema(conn)
     conn.commit()
     conn.close()
+    _initialized_dbs.add(str(DB_PATH))
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=20)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.row_factory = sqlite3.Row
-    return conn
+    if str(DB_PATH) not in _initialized_dbs:
+        init_db()
+    return _connect_db()
 
 
-init_db()
+def ensure_runtime_ready():
+    ensure_dirs()
+    init_db()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_runtime_ready()
+    yield
+
 
 sentry_dsn = os.environ.get("SENTRY_DSN")
 if sentry_dsn:
@@ -132,7 +156,7 @@ if sentry_dsn:
         profiles_sample_rate=1.0,
     )
 
-app = FastAPI()
+app = FastAPI(lifespan=lifespan)
 
 ASSETS_API_KEY = os.environ.get("ASSETS_API_KEY", "")
 SESSION_COOKIE = "asset_hub_session"
@@ -476,6 +500,7 @@ def get_image(item_id: str, type: str):
 
 
 def process_import(asset_id: str, asset_name: str, ext: str, src_file_path: Path, req_tags: List[str], req_annotation: str, req_url: str):
+    ensure_dirs()
     dest_original = ORIGINALS_PATH / f"{asset_id}.{ext}"
     shutil.copy2(src_file_path, dest_original)
 
@@ -1046,4 +1071,25 @@ async def handle_messages(request: Request):
     await sse.handle_post_message(request.scope, request.receive, request._send)
 
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR), check_dir=False), name="static")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run the Sonagi Asset Hub FastAPI server.")
+    parser.add_argument("--host", default="0.0.0.0", help="Bind host address.")
+    parser.add_argument("--port", type=int, default=34920, help="Bind port.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    import uvicorn
+
+    ensure_runtime_ready()
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

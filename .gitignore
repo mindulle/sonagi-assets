@@ -15,6 +15,7 @@ out/
 # devops에서 rsync로 받는 실자산·카탈로그 (git에 넣지 않는다)
 catalog/
 library/
+data/
 
 # 테스트 캐시
 .pytest_cache/
