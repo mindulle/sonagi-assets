@@ -178,6 +178,27 @@ class ProduceEditorialAssetTests(unittest.TestCase):
                 pea.produce_editorial_asset(cfg)
         self.assertEqual(actions, ["start"])
 
+    def test_workflow_inserts_lora_loader_when_specified(self) -> None:
+        wf = pea.build_comfyui_workflow(
+            prompt="minimalist botanical line art",
+            negative=pea.DEFAULT_NEGATIVE_MONOLINE,
+            width=832,
+            height=512,
+            steps=20,
+            seed=42,
+            checkpoint="sd_xl_base_1.0.safetensors",
+            mode="monoline",
+            lora="ColoringBookRedmond-ColoringBook-ColoringBookAF.safetensors",
+            lora_strength=0.9,
+        )
+        self.assertIn("10", wf)
+        self.assertEqual(wf["10"]["class_type"], "LoraLoader")
+        self.assertEqual(wf["10"]["inputs"]["lora_name"], "ColoringBookRedmond-ColoringBook-ColoringBookAF.safetensors")
+        self.assertEqual(wf["10"]["inputs"]["strength_model"], 0.9)
+        self.assertEqual(wf["3"]["inputs"]["model"], ["10", 0])
+        self.assertEqual(wf["6"]["inputs"]["clip"], ["10", 1])
+        self.assertEqual(wf["7"]["inputs"]["clip"], ["10", 1])
+
     def test_cli_dry_run_outputs_json(self) -> None:
         proc = subprocess.run(
             [

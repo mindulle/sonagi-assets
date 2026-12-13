@@ -216,7 +216,7 @@ def _trace_contours(mask: list[list[bool]], width: int, height: int, simplify: f
 def _render_normalized_svg(
     width: int,
     height: int,
-    path_d_list: list[str],
+    path_entries: list[str | tuple[str, str | None]],
     *,
     ink: str = DEFAULT_INK,
     background: str = "transparent",
@@ -235,7 +235,7 @@ def _render_normalized_svg(
     if background != "transparent":
         lines.append(f'  <rect width="{width}" height="{height}" fill="{background}"/>')
 
-    if path_d_list:
+    if path_entries:
         stroke_attrs = ""
         if stroke_width > 0:
             stroke_attrs = f' stroke="{ink}" stroke-width="{stroke_width:g}" stroke-linecap="round" stroke-linejoin="round"'
@@ -244,8 +244,13 @@ def _render_normalized_svg(
             group_open += f' transform="{transform}"'
         group_open += ">"
         lines.append(group_open)
-        for d in path_d_list:
-            lines.append(f'    <path d="{d}"/>')
+        for entry in path_entries:
+            if isinstance(entry, tuple):
+                d, path_tf = entry
+            else:
+                d, path_tf = entry, None
+            tf_attr = f' transform="{path_tf}"' if path_tf else ""
+            lines.append(f'    <path d="{d}"{tf_attr}/>')
         lines.append("  </g>")
     lines.append("</svg>")
     return "\n".join(lines) + "\n"
@@ -258,10 +263,10 @@ def _is_white_fill(fill: str | None) -> bool:
     return val in ("#fff", "#ffffff", "white", "rgb(255,255,255)", "rgb(255, 255, 255)")
 
 
-def _extract_paths_from_svg(svg_text: str) -> tuple[list[str], str | None]:
-    """Extract non-background <path d=...> strings and optional group transform from backend SVG."""
+def _extract_paths_from_svg(svg_text: str) -> tuple[list[tuple[str, str | None]], str | None]:
+    """Extract non-background (<path d=...>, path_transform) entries and optional group transform."""
     root = ET.fromstring(svg_text)
-    paths: list[str] = []
+    paths: list[tuple[str, str | None]] = []
     group_transform: str | None = None
     for elem in root.iter():
         tag = elem.tag.split("}")[-1]
@@ -273,7 +278,7 @@ def _extract_paths_from_svg(svg_text: str) -> tuple[list[str], str | None]:
                 continue
             if _is_white_fill(elem.attrib.get("fill")):
                 continue
-            paths.append(d)
+            paths.append((d, elem.attrib.get("transform")))
     return paths, group_transform
 
 
@@ -293,14 +298,23 @@ def _vectorize_with_vtracer(
         in_png = Path(tmp) / "binary.png"
         out_svg = Path(tmp) / "traced.svg"
         binary_img.convert("RGB").save(in_png)
-        vtracer.convert_image_to_svg_py(
-            str(in_png),
-            str(out_svg),
-            colormode="binary",
-            mode="spline",
-            filter_speckle=2,
-            path_precision=2,
-        )
+        if hasattr(vtracer, "convert_file") and hasattr(vtracer, "Config"):
+            cfg = vtracer.Config(
+                clustering="binary",
+                mode="spline",
+                filter_speckle=2,
+                path_precision=2,
+            )
+            vtracer.convert_file(str(in_png), str(out_svg), config=cfg)
+        else:
+            vtracer.convert_image_to_svg_py(
+                str(in_png),
+                str(out_svg),
+                colormode="binary",
+                mode="spline",
+                filter_speckle=2,
+                path_precision=2,
+            )
         raw_svg = out_svg.read_text(encoding="utf-8")
     paths, transform = _extract_paths_from_svg(raw_svg)
     return _render_normalized_svg(

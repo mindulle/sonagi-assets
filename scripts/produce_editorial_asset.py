@@ -36,8 +36,8 @@ VECTORIZE_MONOLINE_SCRIPT = SCRIPTS_DIR / "vectorize_monoline.py"
 DEFAULT_SSH_HOST = "mindulle-gp66-windows"
 DEFAULT_WSL_DISTRO = "Ubuntu"
 DEFAULT_ONDEMAND_SCRIPT = "/home/mindulle/comfyui-ondemand/ondemand.sh"
-DEFAULT_COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://mindulle-gp66-windows:8188")
-DEFAULT_CHECKPOINT = os.environ.get("COMFYUI_CHECKPOINT", "flux1-dev-fp8.safetensors")
+DEFAULT_COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://100.81.26.66:8188")
+DEFAULT_CHECKPOINT = os.environ.get("COMFYUI_CHECKPOINT", "sd_xl_base_1.0.safetensors")
 DEFAULT_NEGATIVE_RASTER = "blurry, watermark, signature, text, oversaturated, neon, lowres, jpeg artifacts"
 DEFAULT_NEGATIVE_MONOLINE = "photorealistic, 3d render, gradient shading, color photo, watermark, text, blurry"
 
@@ -64,6 +64,9 @@ class ProductionConfig:
     ondemand_script: str = DEFAULT_ONDEMAND_SCRIPT
     comfyui_url: str = DEFAULT_COMFYUI_URL
     checkpoint: str = DEFAULT_CHECKPOINT
+    lora: str | None = None
+    lora_strength: float = 0.85
+    ssh_tunnel_port: int | None = None
     ink: str = "#18181b"
     accent: str | None = None
     validate_svg: bool = False
@@ -116,21 +119,25 @@ def build_comfyui_workflow(
     seed: int,
     checkpoint: str,
     mode: str,
+    lora: str | None = None,
+    lora_strength: float = 0.85,
 ) -> dict[str, Any]:
     effective_prompt = prompt
     if mode == "monoline" and "monoline" not in prompt.lower() and "line art" not in prompt.lower():
         effective_prompt = f"minimalist black monoline ink illustration on pure white background, {prompt}"
-    return {
+    model_ref = ["10", 0] if lora else ["4", 0]
+    clip_ref = ["10", 1] if lora else ["4", 1]
+    workflow: dict[str, Any] = {
         "3": {
             "class_type": "KSampler",
             "inputs": {
                 "seed": int(seed),
                 "steps": int(steps),
-                "cfg": 7.0 if mode == "monoline" else 6.0,
-                "sampler_name": "euler",
-                "scheduler": "normal",
+                "cfg": 7.0 if mode == "monoline" else 6.5,
+                "sampler_name": "dpmpp_2m",
+                "scheduler": "karras",
                 "denoise": 1.0,
-                "model": ["4", 0],
+                "model": model_ref,
                 "positive": ["6", 0],
                 "negative": ["7", 0],
                 "latent_image": ["5", 0],
@@ -146,11 +153,11 @@ def build_comfyui_workflow(
         },
         "6": {
             "class_type": "CLIPTextEncode",
-            "inputs": {"text": effective_prompt, "clip": ["4", 1]},
+            "inputs": {"text": effective_prompt, "clip": clip_ref},
         },
         "7": {
             "class_type": "CLIPTextEncode",
-            "inputs": {"text": negative, "clip": ["4", 1]},
+            "inputs": {"text": negative, "clip": clip_ref},
         },
         "8": {
             "class_type": "VAEDecode",
@@ -161,6 +168,18 @@ def build_comfyui_workflow(
             "inputs": {"filename_prefix": f"sonagi_{mode}", "images": ["8", 0]},
         },
     }
+    if lora:
+        workflow["10"] = {
+            "class_type": "LoraLoader",
+            "inputs": {
+                "lora_name": lora,
+                "strength_model": float(lora_strength),
+                "strength_clip": float(lora_strength),
+                "model": ["4", 0],
+                "clip": ["4", 1],
+            },
+        }
+    return workflow
 
 
 def _http_json(url: str, *, payload: dict[str, Any] | None = None, timeout: float = 30.0) -> dict[str, Any]:
@@ -331,6 +350,8 @@ def produce_editorial_asset(config: ProductionConfig) -> dict[str, Any]:
         seed=config.seed,
         checkpoint=config.checkpoint,
         mode=config.mode,
+        lora=config.lora,
+        lora_strength=config.lora_strength,
     )
     start_cmd = build_ondemand_ssh_cmd(
         "start",
@@ -368,7 +389,9 @@ def produce_editorial_asset(config: ProductionConfig) -> dict[str, Any]:
     config.out_dir.mkdir(parents=True, exist_ok=True)
 
     started = False
+    tunnel_proc: subprocess.Popen[str] | None = None
     prompt_id = ""
+    effective_url = f"http://127.0.0.1:{config.ssh_tunnel_port}" if config.ssh_tunnel_port else config.comfyui_url
     try:
         run_ondemand(
             "start",
@@ -378,20 +401,42 @@ def produce_editorial_asset(config: ProductionConfig) -> dict[str, Any]:
             timeout=config.startup_timeout,
         )
         started = True
+        if config.ssh_tunnel_port:
+            tunnel_proc = subprocess.Popen(
+                [
+                    "ssh",
+                    "-N",
+                    "-o",
+                    "ExitOnForwardFailure=yes",
+                    "-L",
+                    f"{config.ssh_tunnel_port}:127.0.0.1:8188",
+                    config.ssh_host,
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            time.sleep(1.0)
         wait_for_comfyui(
-            config.comfyui_url,
+            effective_url,
             timeout=config.startup_timeout,
             poll_interval=config.poll_interval,
         )
-        prompt_id = submit_comfyui_workflow(config.comfyui_url, workflow)
+        prompt_id = submit_comfyui_workflow(effective_url, workflow)
         image_meta = poll_comfyui_output(
-            config.comfyui_url,
+            effective_url,
             prompt_id,
             timeout=config.generation_timeout,
             poll_interval=config.poll_interval,
         )
-        fetch_comfyui_image(config.comfyui_url, image_meta, raw_png)
+        fetch_comfyui_image(effective_url, image_meta, raw_png)
     finally:
+        if tunnel_proc is not None:
+            tunnel_proc.terminate()
+            try:
+                tunnel_proc.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                tunnel_proc.kill()
         if started:
             try:
                 run_ondemand(
@@ -469,6 +514,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--ondemand-script", default=DEFAULT_ONDEMAND_SCRIPT)
     ap.add_argument("--comfyui-url", default=DEFAULT_COMFYUI_URL)
     ap.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT)
+    ap.add_argument("--lora", default=None, help="Optional LoRA filename in ComfyUI models/loras/.")
+    ap.add_argument("--lora-strength", type=float, default=0.85, help="LoRA model and CLIP strength (default 0.85).")
+    ap.add_argument("--ssh-tunnel-port", type=int, default=None, help="Optional local port for SSH tunnel to gp66 :8188.")
     ap.add_argument("--ink", default="#18181b", help="Monoline SVG ink hex color.")
     ap.add_argument("--accent", default=None, help="Optional monoline SVG accent hex color.")
     ap.add_argument("--validate-svg", action="store_true", help="Validate generated SVG with vectorcraft-cli.")
@@ -500,6 +548,9 @@ def main(argv: list[str] | None = None) -> int:
         ondemand_script=args.ondemand_script,
         comfyui_url=args.comfyui_url,
         checkpoint=args.checkpoint,
+        lora=args.lora,
+        lora_strength=args.lora_strength,
+        ssh_tunnel_port=args.ssh_tunnel_port,
         ink=args.ink,
         accent=args.accent,
         validate_svg=args.validate_svg,
