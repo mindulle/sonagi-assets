@@ -224,5 +224,79 @@ class SmartCropTests(unittest.TestCase):
         self.assertEqual(a.size, (400, 300))
 
 
+class ToneMatchTests(unittest.TestCase):
+    def test_deterministic(self):
+        image = gradient_image()
+        a = pp.tone_match(image, palette="mds-core-light")
+        b = pp.tone_match(image, palette="mds-core-light")
+        self.assertEqual(fingerprint(a), fingerprint(b))
+
+    def test_does_not_mutate_input(self):
+        image = gradient_image()
+        before = fingerprint(image)
+        pp.tone_match(image, palette="mds-core-light")
+        self.assertEqual(fingerprint(image), before)
+
+    def test_mds_core_light_remaps_endpoints_and_desaturates(self):
+        # Pure white -> near #fbfbfa (251, 251, 250); pure black -> lifted toward #18181b (24, 24, 27)
+        white = Image.new("RGB", (32, 32), (255, 255, 255))
+        black = Image.new("RGB", (32, 32), (0, 0, 0))
+        vivid = Image.new("RGB", (32, 32), (255, 20, 20))
+
+        w_out = pp.tone_match(white, palette="mds-core-light", strength=1.0, warmth=0.0, accent_tint=0.0)
+        b_out = pp.tone_match(black, palette="mds-core-light", strength=1.0, warmth=0.0, accent_tint=0.0)
+        v_out = pp.tone_match(vivid, palette="mds-core-light")
+
+        self.assertEqual(w_out.getpixel((0, 0)), (251, 251, 250))
+        self.assertEqual(b_out.getpixel((0, 0)), (24, 24, 27))
+
+        # Vivid red should have lower chroma after tone-match saturation=0.88
+        r, g, b = v_out.getpixel((0, 0))
+        self.assertLess(max(r, g, b) - min(r, g, b), 235)
+
+    def test_cli_tone_match_with_overrides(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "in.png")
+            dst = os.path.join(tmp, "out.png")
+            gradient_image(64, 48).save(src)
+            rc = pp.main(
+                [
+                    src,
+                    "--out",
+                    dst,
+                    "--op",
+                    "tone-match",
+                    "--palette",
+                    "mds-core-light",
+                    "--paper",
+                    "#fbfbfa",
+                    "--ink",
+                    "#18181b",
+                    "--accent",
+                    "#9e5a03",
+                    "--saturation",
+                    "0.88",
+                    "--warmth",
+                    "0.05",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            out_img = Image.open(dst)
+            self.assertEqual(out_img.size, (64, 48))
+
+    def test_rejects_invalid_params(self):
+        img = gradient_image(32, 32)
+        with self.assertRaises(ValueError):
+            pp.tone_match(img, palette="unknown-palette")
+        with self.assertRaises(ValueError):
+            pp.tone_match(img, saturation=-0.1)
+        with self.assertRaises(ValueError):
+            pp.tone_match(img, warmth=2.0)
+        with self.assertRaises(ValueError):
+            pp.tone_match(img, paper="not-a-hex")
+
+
 if __name__ == "__main__":
     unittest.main()

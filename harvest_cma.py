@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import sqlite3
@@ -7,17 +8,26 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from scripts.data_paths import resolve_data_dir
+
 # Paths configuration matching asset_hub_app.py
-LIBRARY_PATH = os.environ.get("GALLERY_LIBRARY_PATH", "/app/data")
+LIBRARY_PATH = str(resolve_data_dir())
 ORIGINALS_PATH = Path(LIBRARY_PATH) / "originals"
 THUMBNAILS_PATH = Path(LIBRARY_PATH) / "thumbnails"
 DB_PATH = os.environ.get("DB_PATH", "asset_hub.db")
+
+DEFAULT_QUERIES = ("Landscape", "Abstract", "Texture", "Botanical")
 
 # Cleveland Museum of Art API endpoints
 SEARCH_URL = "https://openaccess-api.clevelandart.org/api/artworks/"
 
 
-def ensure_dirs():
+def ensure_dirs(data_dir: Path | None = None):
+    global LIBRARY_PATH, ORIGINALS_PATH, THUMBNAILS_PATH
+    if data_dir is not None:
+        LIBRARY_PATH = str(data_dir)
+        ORIGINALS_PATH = Path(data_dir) / "originals"
+        THUMBNAILS_PATH = Path(data_dir) / "thumbnails"
     ORIGINALS_PATH.mkdir(parents=True, exist_ok=True)
     THUMBNAILS_PATH.mkdir(parents=True, exist_ok=True)
 
@@ -153,11 +163,26 @@ def harvest_cma(query: str, limit: int = 10):
         traceback.print_exc()
 
 
-if __name__ == "__main__":
-    ensure_dirs()
-    # Harvest beautiful modern-friendly classic art
-    harvest_cma("Landscape", limit=5)
-    harvest_cma("Abstract", limit=5)
-    harvest_cma("Texture", limit=5)
-    harvest_cma("Botanical", limit=5)
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Harvest CC0 artworks from the Cleveland Museum of Art API.")
+    parser.add_argument("--query", nargs="+", default=list(DEFAULT_QUERIES), help="Search queries to harvest.")
+    parser.add_argument("--limit", type=int, default=5, help="Maximum artworks to download per query.")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Override data root directory.")
+    parser.add_argument("--db", default=None, help="Override SQLite database path.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    global DB_PATH
+    args = build_parser().parse_args(argv)
+    if args.db:
+        DB_PATH = args.db
+    ensure_dirs(args.data_dir)
+    for query in args.query:
+        harvest_cma(query, limit=args.limit)
     print("Harvest complete!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
