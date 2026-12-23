@@ -79,6 +79,43 @@ class AssetAuthTests(unittest.TestCase):
             headers={"Origin": "https://attacker.example", "Access-Control-Request-Method": "GET"},
         )
         self.assertNotIn("access-control-allow-origin", denied.headers)
+        for lab_origin in ("https://assets.lab.sonagi.space", "https://lab.sonagi.space"):
+            with self.subTest(origin=lab_origin):
+                resp = self.client.options(
+                    "/api/items",
+                    headers={"Origin": lab_origin, "Access-Control-Request-Method": "GET"},
+                )
+                self.assertEqual(resp.headers.get("access-control-allow-origin"), lab_origin)
+
+    def test_healthz_is_public(self) -> None:
+        response = self.client.get("/healthz")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_get_image_remaps_legacy_k3s_pvc_paths(self) -> None:
+        originals_dir = Path(asset_hub_app.LIBRARY_PATH) / "originals"
+        originals_dir.mkdir(parents=True, exist_ok=True)
+        sample_file = originals_dir / "legacy-k3s-sample.svg"
+        sample_file.write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+
+        legacy_path = "/var/lib/rancher/k3s/storage/pvc-test_default_sonagi-gallery-library-pvc/originals/legacy-k3s-sample.svg"
+        conn = asset_hub_app.get_db()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO items (id, name, ext, tags, annotation, url, created_at, thumbnail_path, original_path) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ("LEGACY-K3S-1", "legacy-sample", "svg", "[]", "", "", 0, "", legacy_path),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        response = self.client.get("/api/image/LEGACY-K3S-1/original", headers={"X-Api-Key": "test-secret-key"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("<svg", response.text)
+
+        traversal = "/var/lib/rancher/k3s/storage/pvc-test/originals/../../etc/passwd"
+        self.assertIsNone(asset_hub_app._resolve_asset_path(traversal))
 
 
 if __name__ == "__main__":

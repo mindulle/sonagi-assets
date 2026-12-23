@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" fill="none">
+  <defs>
+    <path id="upperArc" d="M 60,200 A 140,140 0 1,1 340,200" fill="none"/>
+    <path id="lowerArc" d="M 70,208 A 132,132 0 0,0 330,208" fill="none"/>
+  </defs>
+  <!-- Deep obsidian architectural seal disc -->
+  <circle cx="200" cy="200" r="192" fill="#090B10"/>
+  <circle cx="200" cy="200" r="186" stroke="#F5F0E6" stroke-opacity="0.22" stroke-width="1"/>
+  <circle cx="200" cy="200" r="122" stroke="#F5F0E6" stroke-opacity="0.16" stroke-width="1"/>
+  <!-- Cardinal precision ticks (Option 2 dial cadence) -->
+  <g stroke="#F5F0E6" stroke-opacity="0.34" stroke-width="1">
+    <line x1="200" y1="78" x2="200" y2="90"/>
+    <line x1="200" y1="310" x2="200" y2="322"/>
+    <line x1="78" y1="200" x2="90" y2="200"/>
+    <line x1="310" y1="200" x2="322" y2="200"/>
+    <line x1="113.7" y1="113.7" x2="122.2" y2="122.2"/>
+    <line x1="286.3" y1="113.7" x2="277.8" y2="122.2"/>
+    <line x1="113.7" y1="286.3" x2="122.2" y2="277.8"/>
+    <line x1="286.3" y1="286.3" x2="277.8" y2="277.8"/>
+  </g>
+  <!-- Editorial typography ring -->
+  <text fill="#F5F0E6" font-family="'Cormorant Garamond', Georgia, serif" font-weight="500" font-size="18" letter-spacing="0.28em">
+    <textPath href="#upperArc" startOffset="50%" text-anchor="middle">MINDULLE ATELIER</textPath>
+  </text>
+  <text fill="#FFC852" font-family="'JetBrains Mono', monospace" font-weight="400" font-size="10" letter-spacing="0.22em">
+    <textPath href="#lowerArc" startOffset="50%" text-anchor="middle">THE SINGLE SEED · EST. 2026</textPath>
+  </text>
+  <circle cx="52" cy="200" r="2.2" fill="#FFC852"/>
+  <circle cx="348" cy="200" r="2.2" fill="#FFC852"/>
+  <!-- Centerpiece: Option 1 THE SINGLE SEED -->
+  <!-- Calibrated outer open arc -->
+  <path d="M 122 186 A 82 82 0 0 1 278 186" stroke="#F5F0E6" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Subtle inner hairline echo arc -->
+  <path d="M 148 180 A 55 55 0 0 1 252 180" stroke="#F5F0E6" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.46"/>
+  <!-- Architectural vertical stem -->
+  <line x1="200" y1="134" x2="200" y2="276" stroke="#F5F0E6" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Horizon hairline echo -->
+  <line x1="158" y1="276" x2="242" y2="276" stroke="#FFC852" stroke-width="1" stroke-opacity="0.34"/>
+  <!-- Burnished amber seed dot -->
+  <circle cx="200" cy="276" r="14" stroke="#FFC852" stroke-width="1" stroke-opacity="0.26"/>
+  <circle cx="200" cy="276" r="7.5" fill="#FFC852"/>
+</svg>
