@@ -77,7 +77,7 @@
 ## 🛠 레거시 마이그레이션 (2026-09 완료)
 
 Eagle 라이브러리 21,500건은 아래 규칙으로 이미 분리되었고, 현재 `asset_hub.db`에는 14,938건이 남아 있습니다.
-(`migrate_legacy_eagle.py`, `scripts/build_asset_catalog.py`)
+(`scripts/migrations/migrate_legacy_eagle.py`, `scripts/build_asset_catalog.py`)
 
 1. 기존 `metadata.json`의 폴더명·해상도를 분석해 **화면 캡처본**은 Reference용 스키마로 매핑.
 2. 배경이 투명하거나 확장자가 폰트/벡터면 Asset용 스키마로 매핑.

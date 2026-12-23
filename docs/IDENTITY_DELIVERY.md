@@ -202,7 +202,7 @@ manifest.json (정렬된 목록 + sha256) · CREDITS.md · <name>.zip
 ```
 
 결정론: 같은 스펙이면 **같은 zip 바이트**. 생성 시각을 넣지 않고, zip 엔트리를 정렬하고
-타임스탬프를 1980-01-01로 고정한다(`test_brandkit.py`가 두 번 빌드해 해시를 비교한다).
+타임스탬프를 1980-01-01로 고정한다(`tests/test_brandkit.py`가 두 번 빌드해 해시를 비교한다).
 
 렌더 실패는 조용히 넘기지 않는다. `manifest.skipped`에 사유가 남는다(예: 폰트 없는 호스트의 PDF).
 

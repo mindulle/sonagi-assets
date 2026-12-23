@@ -169,9 +169,9 @@ def _valid_api_key(candidate: Optional[str]) -> bool:
 
 @app.middleware("http")
 async def require_auth(request: Request, call_next):
-    """Protect the hub; only browser assets and the login form are public."""
+    """Protect the hub; only browser assets, healthz, and the login form are public."""
     path = request.url.path
-    is_public = path == "/login" or path.startswith("/static/")
+    is_public = path in ("/login", "/healthz") or path.startswith("/static/")
     if is_public:
         return await call_next(request)
 
@@ -197,6 +197,8 @@ app.add_middleware(
     allow_origins=[
         "https://draw.sonagi.space",
         "https://assets.sonagi.space",
+        "https://assets.lab.sonagi.space",
+        "https://lab.sonagi.space",
         "http://127.0.0.1",
         "http://localhost",
     ],
@@ -238,6 +240,11 @@ button { cursor: pointer }
 </form>
 </body>
 </html>"""
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -458,6 +465,52 @@ FONT_MIME_TYPES = {
 }
 
 
+LEGACY_K3S_PREFIX = "/var/lib/rancher/k3s/storage/"
+LEGACY_K3S_SUBDIRS = ("originals", "thumbnails", "Design.library")
+
+
+def _resolve_asset_path(raw_path: Optional[str]) -> Optional[str]:
+    """Return an existing file path, safely remapping legacy k3s PVC paths under /app/data."""
+    if not raw_path:
+        return None
+    if os.path.exists(raw_path):
+        return raw_path
+    if not raw_path.startswith(LEGACY_K3S_PREFIX):
+        return None
+
+    rel: Optional[Path] = None
+    for subdir in LEGACY_K3S_SUBDIRS:
+        marker = f"/{subdir}/"
+        if marker in raw_path:
+            tail = raw_path.split(marker, 1)[1]
+            candidate_rel = Path(subdir) / tail
+            if ".." in candidate_rel.parts or candidate_rel.is_absolute():
+                return None
+            rel = candidate_rel
+            break
+    if rel is None:
+        return None
+
+    roots: List[Path] = [Path("/app/data"), Path(LIBRARY_PATH)]
+    lib_path = Path(LIBRARY_PATH)
+    if "Design.library" in lib_path.parts:
+        idx = lib_path.parts.index("Design.library")
+        if idx > 0:
+            roots.append(Path(*lib_path.parts[:idx]))
+
+    for root in roots:
+        try:
+            root_resolved = root.resolve()
+            candidate = (root / rel).resolve()
+            if not candidate.is_relative_to(root_resolved):
+                continue
+        except OSError:
+            continue
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
 @app.get("/api/image/{item_id}/{type}")
 def get_image(item_id: str, type: str):
     if type not in ["thumbnail", "original"]:
@@ -472,8 +525,9 @@ def get_image(item_id: str, type: str):
         if not row:
             return HTMLResponse(status_code=404, content="Not found")
 
-        path = row["thumbnail_path"] if type == "thumbnail" else row["original_path"]
-        if path and os.path.exists(path):
+        raw_path = row["thumbnail_path"] if type == "thumbnail" else row["original_path"]
+        path = _resolve_asset_path(raw_path)
+        if path:
             if type == "original":
                 filename = f"{row['name']}.{row['ext']}" if row["ext"] else row["name"]
                 ext_lower = (row["ext"] or "").lower()

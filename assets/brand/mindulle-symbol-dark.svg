@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none">
+  <!-- Option 1: THE SINGLE SEED — Unified Symbol (Transparent Ground) -->
+  <!-- Calibrated outer open arc -->
+  <path d="M 38 92 A 66 66 0 0 1 162 92" stroke="#F5F0E6" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Subtle inner hairline echo arc -->
+  <path d="M 59 87 A 44 44 0 0 1 141 87" stroke="#F5F0E6" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.48"/>
+  <!-- 2px-proportioned architectural vertical stem -->
+  <line x1="100" y1="50" x2="100" y2="162" stroke="#F5F0E6" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Burnished amber seed dot -->
+  <circle cx="100" cy="162" r="7.5" fill="#FFC852"/>
+</svg>
