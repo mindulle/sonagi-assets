@@ -13,9 +13,13 @@ previews/
 out/
 
 # devops에서 rsync로 받는 실자산·카탈로그 (git에 넣지 않는다)
+# 단, §14 영구 교사 데이터셋 정본 3종만 Git으로 보존한다.
 catalog/
 library/
-data/
+data/*
+!data/vlm_meta_tags_v1.jsonl
+!data/vlm_meta_tags_v1_summary.json
+!data/vlm_meta_tags_v1_proof_sheet.png
 
 # 테스트 캐시
 .pytest_cache/

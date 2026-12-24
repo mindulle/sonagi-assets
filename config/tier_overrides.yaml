@@ -1,0 +1,11 @@
+# 231건 VLM 육안 검수 실물 적발: 워터마크·소장번호·각인 결함 컷 초기 X 예외.
+# 규칙: license_scope != bundle 은 오버라이드로도 승격 불가. B 원본의 A 승격 금지.
+overrides:
+  B1A9ED18-D141-43E1-9ED0-64F5E980B54C: {tier: X, pack: illlustrations, reason: "illlustration-plugin — 서드파티 팩 브랜드 워드마크"}
+  892B2F61-3851-4520-A1A8-40515A9FF7A4: {tier: X, pack: illlustrations, reason: "ticket — 내부 dribbble 로고 텍스트"}
+  7CE69CA3-6167-477C-AE68-D29E37A199BB: {tier: X, pack: illlustrations, reason: "d-arrow — 순백 #FFFFFF 단독 렌더링으로 라이트 배경 실종"}
+  dcec8aa1-cfca-4cf0-aab1-701db1c51dc4: {tier: X, pack: the-met, reason: "the-met/Woodblock — 우측 하단 소장번호 라벨 27.247.3a 및 촬영 배경"}
+  f192a18a-b935-43ba-b52e-908787417176: {tier: X, pack: the-met, reason: "the-met/Woodblock — 우측 하단 소장번호 태그 포함"}
+  FDA6B0BA-21DE-40A2-8023-0A6E5D761895: {tier: X, pack: etchings, reason: "etchings/angelica-kauffman — 하단 실존 화가 명패 각인"}
+  47F3F48A-DF87-4728-BB63-B41555A5B681: {tier: X, pack: etchings, reason: "etchings/abbildung — 2단 미세 독일어 프락투어 본문"}
+  ABD47B09-3EC1-4504-882A-B2AA6B191410: {tier: X, pack: etchings, reason: "etchings/apres-la-pance — 동판 내 프랑스어 시구 각인"}
