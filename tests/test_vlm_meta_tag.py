@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -18,6 +19,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import build_vlm_manifest, vlm_meta_schema, vlm_meta_tag_batch  # noqa: E402
+
+CANONICAL_DATASET = ROOT / "data/vlm_meta_tags_v1.jsonl"
+CANONICAL_SUMMARY = ROOT / "data/vlm_meta_tags_v1_summary.json"
 
 
 def valid_sonagi_record() -> dict:
@@ -612,6 +616,45 @@ class VlmBatchRunnerTests(unittest.TestCase):
             "winning_rationale: 반드시 null",
             vlm_meta_tag_batch.build_prompt({"asset_id": "s", "source": "sonagi-assets"}),
         )
+
+
+class CanonicalVlmTeacherDatasetTests(unittest.TestCase):
+    def test_canonical_jsonl_231_records_pass_schema_and_hygiene(self) -> None:
+        self.assertTrue(CANONICAL_DATASET.is_file(), "canonical teacher JSONL must be committed")
+        result = vlm_meta_schema.validate_jsonl_file(str(CANONICAL_DATASET))
+        self.assertTrue(result["all_valid"], result["invalid"][:3])
+        self.assertEqual(result["total"], 231)
+        self.assertEqual(result["valid"], 231)
+        self.assertEqual(result["invalid"], [])
+
+        raw_text = CANONICAL_DATASET.read_text(encoding="utf-8")
+        self.assertNotIn("/home/ubuntu/", raw_text)
+        records = [json.loads(line) for line in raw_text.splitlines() if line.strip()]
+        self.assertEqual(len({r["asset_id"] for r in records}), 231, "asset_id 중복 0건")
+        for idx, record in enumerate(records):
+            with self.subTest(line=idx + 1):
+                self.assertEqual(record["source"], "sonagi-assets")
+                self.assertEqual(record["license_scope"], "bundle")
+                self.assertIn("winning_rationale", record)
+                self.assertIsNone(record["winning_rationale"])
+                self.assertTrue(record.get("cielab_palette"), "cielab_palette must not be empty")
+                self.assertEqual(record.get("tagging_meta", {}).get("schema_version"), "roadmap-s14-v1")
+
+    def test_canonical_summary_is_sanitized_and_matches_jsonl_hash(self) -> None:
+        summary = json.loads(CANONICAL_SUMMARY.read_text(encoding="utf-8"))
+        self.assertNotIn("/home/ubuntu/", CANONICAL_SUMMARY.read_text(encoding="utf-8"))
+        summary_text = json.dumps(summary, ensure_ascii=False)
+        self.assertNotIn("/home/ubuntu/", summary_text)
+        self.assertEqual(summary["output_jsonl"], "data/vlm_meta_tags_v1.jsonl")
+        self.assertEqual(summary["proof_sheet"], "data/vlm_meta_tags_v1_proof_sheet.png")
+        self.assertFalse(str(summary["output_jsonl"]).startswith("/"))
+        self.assertFalse(str(summary["proof_sheet"]).startswith("/"))
+        digest = hashlib.sha256(CANONICAL_DATASET.read_bytes()).hexdigest()
+        self.assertEqual(summary["sha256"], digest)
+        self.assertEqual(summary["bytes"], CANONICAL_DATASET.stat().st_size)
+        self.assertEqual(summary["validation"]["total"], 231)
+        self.assertEqual(summary["validation"]["valid"], 231)
+        self.assertTrue(summary["validation"]["all_valid"])
 
 
 if __name__ == "__main__":

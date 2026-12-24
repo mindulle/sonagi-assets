@@ -1,0 +1,23 @@
+# sonagi-assets 저유지보수 3단 등급(A / B / X) 단일 선언.
+# 별도 데몬·수동 별점 금지. 클릭/사용 빈도는 등급에 영향을 주지 않는다.
+policy:
+  allowed_tiers: [A, B, X]
+  usage_frequency_affects_tier: false
+  artisan_production_allowed: [A]
+  draw_sketch_allowed: [A, B]
+packs:
+  A:
+    - mindulle-icons
+    - icon-pack
+    - textures-cc0
+    - overlays-cc0
+    - generated-approved
+  B:
+    - illlustrations
+    - opendoodles
+    - etchings
+    - the-met
+    - cma
+  X: []
+# 미등록 팩 기본값은 B(스케치·초안 전용). 비-bundle(license_scope != bundle)은 자동 X.
+unregistered_pack_default: B

@@ -1,0 +1,45 @@
+{
+    "output_jsonl": "data/vlm_meta_tags_v1.jsonl",
+    "proof_sheet": "data/vlm_meta_tags_v1_proof_sheet.png",
+    "sha256": "22fdfeea40b54aa825ee3b44da0e3dfaab8ff0c670173993d36f9bf7ec28f186",
+    "bytes": 364062,
+    "validation": {
+        "total": 231,
+        "valid": 231,
+        "invalid": [],
+        "all_valid": true
+    },
+    "counts": {
+        "genre": {
+            "d2c-commerce": 63,
+            "studio-creative": 79,
+            "package-print": 31,
+            "b2b-saas": 58
+        },
+        "medium": {
+            "editorial-web": 133,
+            "product-ui": 92,
+            "motion-video": 4,
+            "game-vfx": 2
+        },
+        "whitespace_band": {
+            "balanced": 95,
+            "tight": 35,
+            "airy": 101
+        },
+        "polarity": {
+            "light": 127,
+            "dark": 48,
+            "mixed": 56
+        },
+        "pack": {
+            "illlustrations": 133,
+            "etchings": 25,
+            "opendoodles": 33,
+            "the-met": 20,
+            "cma": 20
+        },
+        "winning_rationale_all_null": true,
+        "cielab_all_present": true
+    }
+}
