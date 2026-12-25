@@ -10,7 +10,7 @@ black point 30, >= white_point는 순백 #FFFFFF로 스냅, black..white 구간 
 - `<code>_<slug>.png`: 순백 배경 RGB PNG(1024x1024 등 원본 크기 유지)
 - `<code>_<slug>.svg`: 투명 배경 + `#000000` 패스만 담긴 정규화 SVG
 - `conversion_report.json`: 컷별 치수·패스 수·순백/검정 비율·검증 결과
-- `pack_a_svg_A01_A26_sheet.png`: SVG에서 직접 렌더링한 6x5 라벨 증빙 시트
+- `pack_a_svg_ALL_45_sheet.png`: SVG에서 직접 렌더링한 9x5 라벨 증빙 시트
 - 선택: worktree staging 디렉터리에 PNG/SVG 복사 + wave-1 JSONL/summary 생성
 """
 
@@ -243,12 +243,13 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.I
 
 
 def build_proof_sheet(items: list[dict[str, Any]], out_path: Path, *, columns: int = 6) -> dict[str, Any]:
-    """A01..A26 SVG를 직접 렌더링해 6열 라벨 그리드 시트로 합친다."""
+    """SVG를 직접 렌더링해 라벨 그리드 시트로 합친다(기본 45컷은 9x5)."""
     cell = 320
     pad = 28
     gap = 18
     title_h = 78
     label_h = 60
+    columns = max(1, columns)
     rows = math.ceil(len(items) / columns)
     sheet_w = pad * 2 + columns * cell + (columns - 1) * gap
     sheet_h = pad * 2 + title_h + rows * (cell + label_h) + (rows - 1) * gap
@@ -258,8 +259,15 @@ def build_proof_sheet(items: list[dict[str, Any]], out_path: Path, *, columns: i
     sub_font = _font(15)
     label_font = _font(17, bold=True)
     sub_label_font = _font(13)
+    first_code = items[0]["code"] if items else ""
+    last_code = items[-1]["code"] if items else ""
 
-    draw.text((pad, pad - 4), "Pack A · Monoline SVG Proof Sheet (A01–A26)", fill=(17, 24, 39), font=title_font)
+    draw.text(
+        (pad, pad - 4),
+        f"Pack A · Monoline SVG Proof Sheet ({first_code}–{last_code}, {len(items)} cuts)",
+        fill=(17, 24, 39),
+        font=title_font,
+    )
     draw.text(
         (pad, pad + 38),
         "Rendered directly from traced .svg files (transparent background, #000000 ink) on pure #FFFFFF",
@@ -300,12 +308,18 @@ def build_proof_sheet(items: list[dict[str, Any]], out_path: Path, *, columns: i
 
 
 def _genre_for(subcat: str) -> str:
-    return "studio-creative" if subcat == "botanical" else "b2b-saas"
+    if subcat == "botanical":
+        return "studio-creative"
+    if subcat == "lifestyle":
+        return "d2c-commerce"
+    return "b2b-saas"
 
 
 def _industry_for(subcat: str) -> str:
     if subcat == "botanical":
         return "보태니컬 에디토리얼·허브 브랜드·출판 일러스트"
+    if subcat == "lifestyle":
+        return "라이프스타일 리빙·커피·홈테크 브랜드 에디토리얼"
     return "B2B SaaS·테크니컬 에디토리얼 콘셉트 일러스트"
 
 
@@ -393,13 +407,16 @@ def convert_pack(
     sheet_path: Path,
     manifest_path: Path | None = None,
     summary_path: Path | None = None,
+    sheet_columns: int | None = None,
 ) -> dict[str, Any]:
     curriculum = json.loads(curriculum_path.read_text(encoding="utf-8"))
     raw_items = curriculum.get("items") if isinstance(curriculum, dict) else curriculum
     selected = [item for item in raw_items if item.get("pack") == "pack-a-monoline" and item.get("status") == "done"]
     selected.sort(key=lambda item: item["code"])
-    if len(selected) != 26:
-        raise ValueError(f"expected 26 done pack-a-monoline items, found {len(selected)}")
+    if not selected:
+        raise ValueError("no done pack-a-monoline items found in curriculum")
+    if len({item["code"] for item in selected}) != len(selected):
+        raise ValueError("duplicate code found in done pack-a-monoline items")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     if stage_dir is not None:
@@ -510,7 +527,8 @@ def convert_pack(
         "items": items,
         "proof_sheet": None,
     }
-    sheet_info = build_proof_sheet(items, sheet_path)
+    columns = sheet_columns or (9 if len(items) >= 40 else 6)
+    sheet_info = build_proof_sheet(items, sheet_path, columns=columns)
     report["proof_sheet"] = sheet_info
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -555,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sheet", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--summary", type=Path, default=None)
+    parser.add_argument("--sheet-columns", type=int, default=None)
     args = parser.parse_args(argv)
     report = convert_pack(
         args.curriculum,
@@ -566,6 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         sheet_path=args.sheet,
         manifest_path=args.manifest,
         summary_path=args.summary,
+        sheet_columns=args.sheet_columns,
     )
     print(json.dumps({"count": report["count"], "summary": report["summary"], "proof_sheet": report["proof_sheet"]}, ensure_ascii=False, indent=2))
     return 0

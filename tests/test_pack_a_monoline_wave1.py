@@ -1,8 +1,8 @@
-"""Pack A 모노라인 wave-1 (A01..A26) 스테이징 검증.
+"""Pack A 모노라인 wave-1 (A01..A45) 스테이징 검증.
 
-- `generated-approved/pack-a-monoline/`의 26쌍 SVG/PNG가 실제로 존재하고
+- `generated-approved/pack-a-monoline/`의 45쌍 SVG/PNG가 실제로 존재하고
   SVG는 투명 배경·순검정 패스만, PNG는 순백 배경임을 확인한다.
-- manifest 26레코드가 `asset_tiers` 가드와 §14 스키마를 통과하고 모두 `A`로
+- manifest 45레코드가 `asset_tiers` 가드와 §14 스키마를 통과하고 모두 `A`로
   판별되는지 고정한다.
 """
 
@@ -26,7 +26,7 @@ from scripts import asset_tiers, vlm_meta_schema  # noqa: E402
 PACK_DIR = ROOT / "generated-approved" / "pack-a-monoline"
 MANIFEST = PACK_DIR / "pack-a-monoline-wave1.jsonl"
 SUMMARY = PACK_DIR / "pack-a-monoline-wave1_summary.json"
-EXPECTED_CODES = [f"A{idx:02d}" for idx in range(1, 27)]
+EXPECTED_CODES = [f"A{idx:02d}" for idx in range(1, 46)]
 
 
 def _load_manifest() -> list[dict]:
@@ -47,10 +47,10 @@ class PackAMonolineWave1Tests(unittest.TestCase):
         self.overrides = asset_tiers.load_overrides()
         self.records = _load_manifest()
 
-    def test_manifest_has_exactly_26_done_codes(self) -> None:
-        self.assertEqual(len(self.records), 26)
+    def test_manifest_has_exactly_45_done_codes(self) -> None:
+        self.assertEqual(len(self.records), 45)
         self.assertEqual([record["code"] for record in self.records], EXPECTED_CODES)
-        self.assertEqual(len({record["asset_id"] for record in self.records}), 26)
+        self.assertEqual(len({record["asset_id"] for record in self.records}), 45)
 
     def test_every_record_passes_generated_approved_and_tier_a_guards(self) -> None:
         for record in self.records:
@@ -111,7 +111,7 @@ class PackAMonolineWave1Tests(unittest.TestCase):
 
     def test_summary_matches_manifest_hashes(self) -> None:
         summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
-        self.assertEqual(summary["count"], 26)
+        self.assertEqual(summary["count"], 45)
         self.assertEqual(summary["tier"], "A")
         self.assertIs(summary["owner_approved"], True)
         self.assertIs(summary["reusable"], True)
