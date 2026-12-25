@@ -20,6 +20,8 @@ data/*
 !data/vlm_meta_tags_v1.jsonl
 !data/vlm_meta_tags_v1_summary.json
 !data/vlm_meta_tags_v1_proof_sheet.png
+!data/pack-bc-wave1.jsonl
+!data/pack-bc-wave1_summary.json
 
 # 테스트 캐시
 .pytest_cache/
