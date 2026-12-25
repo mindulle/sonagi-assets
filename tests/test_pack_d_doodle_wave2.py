@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -270,6 +271,33 @@ class PackDDoodleWave2Tests(unittest.TestCase):
                 )
             curriculum = tmp_root / "curriculum.json"
             curriculum.write_text(json.dumps({"items": curriculum_items}), encoding="utf-8")
+            fake_bin = tmp_root / "bin"
+            fake_bin.mkdir()
+            fake_potrace = fake_bin / "potrace"
+            fake_d = " ".join(
+                f"M{3600 + idx * 200} {3600 + idx * 200} L{3800 + idx * 200} {3600 + idx * 200} "
+                f"L{3800 + idx * 200} {3800 + idx * 200} L{3600 + idx * 200} {3800 + idx * 200} Z"
+                for idx in range(7)
+            )
+            fake_potrace.write_text(
+                "#!/bin/sh\n"
+                'out=""\n'
+                'prev=""\n'
+                'for arg in "$@"; do\n'
+                '  if [ "$prev" = "-o" ]; then out="$arg"; fi\n'
+                '  prev="$arg"\n'
+                "done\n"
+                "cat > \"$out\" <<'SVG'\n"
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">\n'
+                '<g transform="translate(0,1024) scale(0.1,-0.1)">\n'
+                f'<path d="{fake_d}"/>\n'
+                "</g>\n"
+                "</svg>\n"
+                "SVG\n",
+                encoding="utf-8",
+            )
+            fake_potrace.chmod(0o755)
+            env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
             out_dir = tmp_root / "out"
             stage_dir = repo_root / "generated-approved" / "pack-d-doodle"
             manifest = out_dir / "pack-d-doodle-wave2.jsonl"
@@ -298,7 +326,7 @@ class PackDDoodleWave2Tests(unittest.TestCase):
                 "--sheet-columns",
                 "8",
             ]
-            first = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            first = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
             tracked_names = (
                 "D01_test_person.png",
@@ -319,7 +347,7 @@ class PackDDoodleWave2Tests(unittest.TestCase):
             self.assertEqual(len(records), 2)
             self.assertEqual({path.name for path in stage_dir.iterdir()}, set(tracked_names))
 
-            second = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            second = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
             second_result = json.loads(second.stdout)
             self.assertEqual(second_result["staging"]["copied"], 0)
