@@ -297,6 +297,16 @@ class PackDDoodleWave2Tests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_potrace.chmod(0o755)
+            fake_inkscape = fake_bin / "inkscape"
+            fake_inkscape.write_text(
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "from PIL import Image\n"
+                'out = next(arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--export-filename="))\n'
+                'Image.new("RGB", (304, 304), (255, 255, 255)).save(out)\n',
+                encoding="utf-8",
+            )
+            fake_inkscape.chmod(0o755)
             env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
             out_dir = tmp_root / "out"
             stage_dir = repo_root / "generated-approved" / "pack-d-doodle"
