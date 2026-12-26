@@ -24,6 +24,8 @@ data/*
 !data/pack-bc-wave1_summary.json
 !data/pack-d-doodle-wave2.jsonl
 !data/pack-d-doodle-wave2_summary.json
+!data/pack-f-gouache-wave2.jsonl
+!data/pack-f-gouache-wave2_summary.json
 
 # 테스트 캐시
 .pytest_cache/
