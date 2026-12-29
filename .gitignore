@@ -28,6 +28,8 @@ data/*
 !data/pack-f-gouache-wave2_summary.json
 !data/pack-g-watercolor-wave2.jsonl
 !data/pack-g-watercolor-wave2_summary.json
+!data/pack-h-scenes-wave2.jsonl
+!data/pack-h-scenes-wave2_summary.json
 
 # 테스트 캐시
 .pytest_cache/
